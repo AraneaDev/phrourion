@@ -1,3 +1,4 @@
+use super::theme::THEME;
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode};
 use ratatui::{
@@ -121,7 +122,7 @@ pub(super) fn draw_animation(frame: &mut Frame, scene: String) {
                 Style::default().fg(if y == 15 || y == 17 {
                     Color::DarkGray
                 } else {
-                    Color::Cyan
+                    THEME.accent
                 }),
             )
         })

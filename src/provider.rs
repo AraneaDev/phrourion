@@ -281,17 +281,12 @@ impl RemoteProvider for Github {
             let prs_url = format!("{base}/pulls?state=open&per_page=100");
             let issues_url = format!("{base}/issues?state=open&per_page=100");
             let releases_url = format!("{base}/releases?per_page=100");
-            let (branches, prs, issues, releases, user) = tokio::join!(
+            let (branches, prs, issues, releases) = tokio::join!(
                 api(repo, &branches_url, true),
                 api(repo, &prs_url, true),
                 api(repo, &issues_url, true),
-                api(repo, &releases_url, true),
-                api(repo, "user", false)
+                api(repo, &releases_url, true)
             );
-            let login = user
-                .ok()
-                .and_then(|v| v["login"].as_str().map(String::from))
-                .unwrap_or_default();
             state.branches = match branches.and_then(|v| flatten_pages(v, None)) {
                 Ok(rows) => Observation::success(
                     rows.iter()
@@ -318,12 +313,26 @@ impl RemoteProvider for Github {
                             })
                             .collect(),
                     );
-                    state.review_requests = Observation::success(
-                        rows.iter()
-                            .filter(|v| requested_reviewer(v, &login))
-                            .map(pr_item)
-                            .collect(),
-                    );
+                    state.review_requests = if rows.iter().any(|pr| {
+                        pr["requested_reviewers"]
+                            .as_array()
+                            .is_some_and(|users| !users.is_empty())
+                    }) {
+                        match api(repo, "user", false).await {
+                            Ok(user) => {
+                                let login = text(&user, "login");
+                                Observation::success(
+                                    rows.iter()
+                                        .filter(|pr| requested_reviewer(pr, &login))
+                                        .map(pr_item)
+                                        .collect(),
+                                )
+                            }
+                            Err(error) => Observation::failure(error),
+                        }
+                    } else {
+                        Observation::success(Vec::new())
+                    };
                 }
                 Err(e) => {
                     state.prs = Observation::failure(&e);
@@ -363,11 +372,24 @@ impl RemoteProvider for Github {
             }
             // Exact default-branch commit checks, including external status contexts.
             state.ci = if let Some(branch) = &state.default_branch.data {
-                let branch =
-                    url::form_urlencoded::byte_serialize(branch.as_bytes()).collect::<String>();
-                match api(repo, &format!("{base}/commits/{branch}"), false).await {
-                    Ok(commit) => {
-                        let sha = text(&commit, "sha");
+                // Use the exact tip already returned by the branch listing.
+                // Keep CI available when branch enumeration failed or omitted it.
+                let tip = state.branches.data.as_ref().and_then(|branches| {
+                    branches.iter().find(|item| {
+                        item.title == *branch && item.detail != "?" && !item.detail.is_empty()
+                    })
+                });
+                let sha = if let Some(tip) = tip {
+                    Ok(tip.detail.clone())
+                } else {
+                    let branch =
+                        url::form_urlencoded::byte_serialize(branch.as_bytes()).collect::<String>();
+                    api(repo, &format!("{base}/commits/{branch}"), false)
+                        .await
+                        .map(|commit| text(&commit, "sha"))
+                };
+                match sha {
+                    Ok(sha) => {
                         let checks = api(
                             repo,
                             &format!("{base}/commits/{sha}/check-runs?per_page=100"),
@@ -967,6 +989,55 @@ mod tests {
             }
         }
         assert_eq!(flatten_pages(value, None).unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn github_snapshot_reuses_branch_tip_and_skips_unneeded_login() {
+        let _guard = GH_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let gh = write_executable(
+            dir.path(),
+            "gh",
+            r#"#!/bin/sh
+echo "$6" >> calls
+case "$6" in
+  repos/org/repo) echo '{"default_branch":"main"}' ;;
+  */branches*) echo '[[{"name":"main","commit":{"sha":"abc"}}]]' ;;
+  */commits/abc/check-runs*) echo '[{"check_runs":[]}]' ;;
+  */commits/abc/status*) echo '[{"statuses":[]}]' ;;
+  */pulls*|*/issues*|*/releases*) echo '[[]]' ;;
+  *) exit 1 ;;
+esac
+"#,
+        );
+        let mut repo = test_repo();
+        repo.path = dir.path().into();
+        let state = with_fake_gh(&gh, Github.snapshot(&repo)).await;
+        assert!(state.ci.data.unwrap().is_empty());
+        assert!(state.review_requests.data.unwrap().is_empty());
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        assert_eq!(calls.lines().count(), 7, "{calls}");
+    }
+
+    #[tokio::test]
+    async fn github_snapshot_resolves_reviewers_and_falls_back_to_commit_lookup() {
+        let _guard = GH_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let gh = fake_gh(
+            dir.path(),
+            &[
+                ("pulls", r#"[[{"requested_reviewers":[{"login":"me"}]}]]"#),
+                ("user", r#"{"login":"me"}"#),
+                ("commits/main", r#"{"sha":"abc"}"#),
+                ("commits/abc/check-runs", r#"[{"check_runs":[]}]"#),
+                ("commits/abc/status", r#"[{"statuses":[]}]"#),
+                ("branches", "[[]]"),
+                ("repos/org/repo", r#"{"default_branch":"main"}"#),
+            ],
+        );
+        let state = with_fake_gh(&gh, Github.snapshot(&test_repo())).await;
+        assert_eq!(state.review_requests.data.unwrap().len(), 1);
+        assert!(state.ci.data.unwrap().is_empty());
     }
 
     #[tokio::test]

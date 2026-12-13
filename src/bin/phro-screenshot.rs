@@ -207,7 +207,7 @@ fn load_fixture() -> Result<ScreenshotFixture> {
         .with_context(|| format!("Cannot parse screenshot fixture {}", path.display()))
 }
 
-fn color(value: Color) -> &'static str {
+fn color(value: Color) -> String {
     match value {
         Color::Reset | Color::White => "#d8dee9",
         Color::Black => "#20252e",
@@ -225,8 +225,10 @@ fn color(value: Color) -> &'static str {
         Color::LightBlue => "#81a1c1",
         Color::LightMagenta => "#b48ead",
         Color::LightCyan => "#8fbcbb",
-        Color::Rgb(_, _, _) | Color::Indexed(_) => "#d8dee9",
+        Color::Rgb(r, g, b) => return format!("#{r:02x}{g:02x}{b:02x}"),
+        Color::Indexed(_) => "#d8dee9",
     }
+    .into()
 }
 
 fn escape(cell: &Cell) -> String {
@@ -251,6 +253,14 @@ fn render_svg(app: &mut tui::App) -> Result<String> {
     for y in 0..buffer.area.height {
         for x in 0..buffer.area.width {
             let cell = &buffer[(x, y)];
+            if cell.bg != Color::Reset {
+                svg.push_str(&format!(
+                    r#"<rect x="{}" y="{}" width="8" height="16" fill="{}"/>"#,
+                    x * 8,
+                    y * 16,
+                    color(cell.bg)
+                ));
+            }
             if cell.symbol() != " " {
                 svg.push_str(&format!(
                     "<text x=\"{}\" y=\"{}\" fill=\"{}\" font-family=\"monospace\" font-size=\"14\">{}</text>",
@@ -374,7 +384,7 @@ mod tests {
         let healthy = render(1);
         let attention = render(2);
         let recovered = render(3);
-        assert!(loading.contains(concat!("P H R O U R I O N  v", env!("CARGO_PKG_VERSION"))));
+        assert!(loading.contains(concat!("◈ phrourion v", env!("CARGO_PKG_VERSION"))));
         assert!(loading.contains("loading"));
         assert!(healthy.contains("ACTION: all clear"));
         assert!(attention.contains("CI failed"));
