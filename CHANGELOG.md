@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.3](https://github.com/AraneaDev/phrourion/compare/v0.8.2...v0.8.3) (2026-12-13)
+
+
+### Performance
+
+* reduce provider polling across repositories and match Nekyia's terminal styling ([#47](https://github.com/AraneaDev/phrourion/issues/47)) ([f78e2f9](https://github.com/AraneaDev/phrourion/commit/f78e2f950f21b58ea1cd1a5d7515e523f3b96d7a))
+
 ## [0.8.2](https://github.com/AraneaDev/phrourion/compare/v0.8.1...v0.8.2) (2026-09-21)
 
 
