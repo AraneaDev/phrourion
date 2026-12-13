@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export COLORTERM=truecolor
 
 config=${1-}
 mode=${3-dashboard}

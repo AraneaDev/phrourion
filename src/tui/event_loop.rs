@@ -242,14 +242,42 @@ pub(super) fn remote_failed(state: &RemoteState) -> bool {
     state.default_branch.error.is_some() || state.prs.error.is_some() || state.ci.error.is_some()
 }
 
-// Consecutive-failure count, capped at 4 so the backoff below tops out at
-// 16 minutes rather than growing unbounded.
+// Cap retries at 16 times the normal interval.
 pub(super) fn next_failure_count(current: u32, failed: bool) -> u32 {
     if failed { (current + 1).min(4) } else { 0 }
 }
 
 pub(super) fn remote_backoff(failures: u32) -> Duration {
     Duration::from_secs(60 * 2_u64.pow(failures))
+}
+
+// Budget about 30 snapshots per hour per host. Allow extra time for
+// GitHub workflows, each of which adds at least one request to a snapshot.
+// Pages, retries and explicit refreshes can still add requests.
+pub(super) fn provider_delay(rows: &[RowState], row: &RowState) -> Duration {
+    if row.repo.identity.kind == ProviderKind::Local {
+        return remote_backoff(row.failures);
+    }
+    let seconds = rows
+        .iter()
+        .filter(|other| {
+            other
+                .repo
+                .identity
+                .host
+                .eq_ignore_ascii_case(&row.repo.identity.host)
+                && other.repo.identity.kind != ProviderKind::Local
+        })
+        .map(|other| {
+            let workflows = if other.repo.identity.kind == ProviderKind::Github {
+                other.repo.release_workflows.len() as u64
+            } else {
+                0
+            };
+            120 + 12 * workflows
+        })
+        .sum::<u64>();
+    Duration::from_secs(seconds.max(60)) * 2_u32.pow(row.failures)
 }
 
 fn reload_registry(app: &mut App, data: registry::Registry) {
@@ -315,8 +343,8 @@ pub(super) async fn event_loop(
                 });
             }
             // Keeps ahead/behind current without a manual refresh; local-only
-            // repos have no remote to fetch. Same backoff as the API poll so a
-            // host that is down or unauthenticated is not hammered.
+            // repos have no remote to fetch. Git fetch has its own one-minute base
+            // interval independent of the provider API budget.
             if row.repo.identity.kind != ProviderKind::Local
                 && Instant::now() >= row.next_fetch
                 && !row.fetch_busy
@@ -356,9 +384,12 @@ pub(super) async fn event_loop(
                         .find(|r| r.repo.id == id)
                         .map(RowState::attention);
                     app.update_rows(|rows| {
-                        if let Some(row) = rows.iter_mut().find(|r| r.repo.id == id) {
-                            row.failures = next_failure_count(row.failures, remote_failed(&state));
-                            row.next_remote = Instant::now() + remote_backoff(row.failures);
+                        if let Some(index) = rows.iter().position(|r| r.repo.id == id) {
+                            rows[index].failures =
+                                next_failure_count(rows[index].failures, remote_failed(&state));
+                            let delay = provider_delay(rows, &rows[index]);
+                            let row = &mut rows[index];
+                            row.next_remote = Instant::now() + delay;
                             row.remote = state.retain_previous(&row.remote);
                             row.remote_busy = false;
                             save_cache(&row.repo, &row.remote);

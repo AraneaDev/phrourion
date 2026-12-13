@@ -1,3 +1,4 @@
+use super::theme::THEME;
 use super::{
     app::{
         App, AttentionPriority, AuthField, CI_FAIL_MARKERS, Mode, RowState, ci_failed_confirmed,
@@ -234,7 +235,7 @@ pub(super) fn status_color(row: &RowState) -> Color {
         "!" => Color::Red,
         "◆" | "↓" => Color::Yellow,
         "·" => Color::DarkGray,
-        _ => Color::Green,
+        _ => THEME.accent,
     }
 }
 
@@ -242,7 +243,7 @@ pub(super) fn ci_color(label: &str) -> Color {
     match label {
         "fail" => Color::Red,
         "running" => Color::Yellow,
-        "pass" => Color::Green,
+        "pass" => THEME.accent,
         "!" => Color::Red,
         _ => Color::DarkGray, // "n/a", "…", "absent", "other"
     }
@@ -350,7 +351,7 @@ fn draw_accounts_modal(frame: &mut Frame, app: &App) {
     let block = Block::bordered()
         .title(" Provider accounts ")
         .title_alignment(Alignment::Center)
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(THEME.accent));
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
@@ -379,7 +380,11 @@ fn draw_accounts_modal(frame: &mut Frame, app: &App) {
         Line::from(vec![
             Span::styled(
                 format!("{label:<9}"),
-                Style::default().fg(if active { Color::Cyan } else { Color::DarkGray }),
+                Style::default().fg(if active {
+                    THEME.accent
+                } else {
+                    Color::DarkGray
+                }),
             ),
             Span::raw(value.to_string()),
         ])
@@ -421,7 +426,7 @@ fn help_lines(groups: &[keys::BindingGroup], app: &App, stack_rows: bool) -> Vec
         lines.push(Line::styled(
             group.title,
             Style::default()
-                .fg(Color::Yellow)
+                .fg(THEME.secondary)
                 .add_modifier(Modifier::BOLD),
         ));
         for binding in group.bindings {
@@ -439,7 +444,7 @@ fn help_lines(groups: &[keys::BindingGroup], app: &App, stack_rows: bool) -> Vec
             let key = Span::styled(
                 binding.keys,
                 Style::default().fg(if available {
-                    Color::Cyan
+                    THEME.accent
                 } else {
                     Color::DarkGray
                 }),
@@ -491,7 +496,7 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
     let panel = Block::bordered()
         .title(" Keyboard help ")
         .title_alignment(Alignment::Center)
-        .border_style(Style::default().fg(Color::Cyan));
+        .border_style(Style::default().fg(THEME.accent));
     let inner = panel.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(panel, area);
@@ -531,7 +536,7 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
 
     let mut controls = vec![Line::styled(
         keys::help_close_hint(),
-        Style::default().fg(Color::Cyan),
+        Style::default().fg(THEME.accent),
     )];
     if overflow {
         controls.push(Line::styled(
@@ -555,18 +560,27 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     ])
     .split(frame.area());
     frame.render_widget(
-        Paragraph::new(format!(
-            " P H R O U R I O N  v{}  |  workspace: {}  |  {} repositories  |  filter: {}",
-            env!("CARGO_PKG_VERSION"),
-            app.active_workspace.as_deref().unwrap_or("All"),
-            app.visible().len(),
-            clean(&app.filter)
-        ))
-        .style(
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Paragraph::new(Line::from(vec![
+            Span::styled(
+                " ◈ phrourion",
+                Style::default()
+                    .fg(THEME.accent)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!(" v{}  ·  ", env!("CARGO_PKG_VERSION")),
+                Style::default().fg(Color::DarkGray),
+            ),
+            Span::styled(
+                app.active_workspace.as_deref().unwrap_or("All"),
+                Style::default().fg(THEME.secondary),
+            ),
+            Span::raw(format!(
+                "  ·  {} repositories  ·  filter: ",
+                app.visible().len()
+            )),
+            Span::styled(clean(&app.filter), Style::default().fg(THEME.accent)),
+        ])),
         areas[0],
     );
     let (dirty, behind, failures, prs, releases, actionable, action) = triage(app);
@@ -591,7 +605,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     } else if actionable > 0 {
         Color::Yellow
     } else {
-        Color::Green
+        THEME.accent
     };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
@@ -601,9 +615,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             ),
             Span::styled(
                 format!("{behind} behind  "),
-                Style::default().fg(Color::Blue),
+                Style::default().fg(THEME.secondary),
             ),
-            Span::styled(format!("{prs} PRs  "), Style::default().fg(Color::Magenta)),
+            Span::styled(format!("{prs} PRs  "), Style::default().fg(THEME.secondary)),
             Span::styled(
                 format!("{releases} releases  "),
                 Style::default().fg(Color::Yellow),
@@ -620,16 +634,17 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             ),
             Span::styled(
                 format!("health {}  ", meter(calm, app.rows.len(), 8)),
-                Style::default().fg(Color::Green),
+                Style::default().fg(THEME.accent),
             ),
             Span::styled(
                 format!("watch {watchline}"),
-                Style::default().fg(Color::Cyan),
+                Style::default().fg(THEME.accent),
             ),
         ]))
         .block(
             Block::bordered()
                 .title(" Triage  /  WATCH ")
+                .title_style(Style::default().fg(THEME.accent))
                 .border_style(Style::default().fg(Color::DarkGray)),
         ),
         areas[1],
@@ -699,11 +714,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                 local,
                 sync,
                 prs: count(&r.remote.prs),
-                prs_color: count_color(&r.remote.prs, Color::Magenta),
+                prs_color: count_color(&r.remote.prs, THEME.secondary),
                 review: count(&r.remote.review_requests),
-                review_color: count_color(&r.remote.review_requests, Color::LightMagenta),
+                review_color: count_color(&r.remote.review_requests, THEME.secondary),
                 issues: count(&r.remote.issues),
-                issues_color: count_color(&r.remote.issues, Color::Cyan),
+                issues_color: count_color(&r.remote.issues, THEME.accent),
                 rel_draft: format!(
                     "{} / {}",
                     count(&r.remote.proposals),
@@ -735,14 +750,18 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let right = |s: String, style: Style| {
         Cell::from(Line::from(s).alignment(Alignment::Right).style(style))
     };
-    let rows = row_texts.into_iter().map(|r| {
+    let rows = row_texts.into_iter().enumerate().map(|(index, r)| {
         let mut cells = vec![
-            Cell::from(r.repo_label).style(Style::default().fg(r.tone)),
+            Cell::from(r.repo_label).style(if index == app.selected {
+                THEME.selected_text
+            } else {
+                Style::default().fg(r.tone)
+            }),
             Cell::from(r.attention).style(Style::default().fg(r.attention_color)),
         ];
         if !narrow {
             cells.extend([
-                Cell::from(r.branch).style(Style::default().fg(Color::Blue)),
+                Cell::from(r.branch).style(Style::default().fg(THEME.secondary)),
                 right(r.local, Style::default().fg(r.tone)),
             ]);
         }
@@ -784,14 +803,15 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         ]);
     }
     let table = Table::new(rows, widths)
-        .header(Row::new(headings).style(Style::default().fg(Color::Yellow)))
+        .header(Row::new(headings).style(Style::default().fg(THEME.secondary)))
         .block(
             Block::bordered()
                 .title(" Checkouts / attention first ")
+                .title_style(Style::default().fg(THEME.accent))
                 .border_style(Style::default().fg(Color::DarkGray)),
         )
-        .row_highlight_style(Style::default().bg(Color::DarkGray))
-        .highlight_symbol("> ");
+        .row_highlight_style(THEME.selection)
+        .highlight_symbol(Span::styled("▌› ", Style::default().fg(THEME.accent)));
     frame.render_stateful_widget(
         table,
         areas[2],
@@ -916,6 +936,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             .block(
                 Block::bordered()
                     .title(title)
+                    .title_style(Style::default().fg(THEME.accent))
                     .border_style(Style::default().fg(Color::DarkGray)),
             )
             .wrap(Wrap { trim: false })
@@ -982,10 +1003,23 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         ),
         Mode::Normal => keys::compact_footer_hint(),
     };
-    let mut footer = vec![Line::from(vec![
-        Span::styled("aranea.dev  |  ", Style::default().fg(Color::DarkGray)),
-        Span::styled(hint, Style::default().fg(Color::Cyan)),
-    ])];
+    let mut shortcuts = vec![Span::styled(
+        "aranea.dev  ·  ",
+        Style::default().fg(Color::DarkGray),
+    )];
+    if matches!(app.mode, Mode::Normal) && !app.action_busy {
+        for (index, shortcut) in hint.split(" · ").enumerate() {
+            if index > 0 {
+                shortcuts.push(Span::styled(" · ", Style::default().fg(THEME.secondary)));
+            }
+            let (key, label) = shortcut.split_at(shortcut.find(' ').unwrap_or(shortcut.len()));
+            shortcuts.push(Span::styled(key, Style::default().fg(THEME.accent)));
+            shortcuts.push(Span::raw(label));
+        }
+    } else {
+        shortcuts.push(Span::styled(hint, Style::default().fg(THEME.accent)));
+    }
+    let mut footer = vec![Line::from(shortcuts)];
     if matches!(app.mode, Mode::Normal if !app.action_busy)
         && let Some(last) = app
             .log
@@ -993,7 +1027,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             .map(|s| clean(s.lines().next().unwrap_or("")))
         && !last.is_empty()
     {
-        footer.push(Line::styled(last, Style::default().fg(Color::Cyan)));
+        footer.push(Line::styled(last, Style::default().fg(THEME.accent)));
     }
     frame.render_widget(Paragraph::new(footer), areas[4]);
     draw_help_modal(frame, app);

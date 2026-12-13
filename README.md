@@ -65,6 +65,16 @@ Unknown, unavailable, and unsupported data stay distinct from a real zero. A
 failed remote query never turns into an empty list, and cached data remains
 visible with its stale state while a refresh is retried.
 
+Local status updates every five seconds and Git fetch runs every minute.
+Provider polling starts immediately, then scales with the number of enabled
+repositories on each host, including those outside the current view. The
+interval is two minutes per repository plus 12 seconds per configured
+GitHub release workflow.
+With 15 repositories on one host and no workflows, that means 30 minutes
+between automatic API refreshes. Press `r` for the selected repository or
+`R` for all visible repositories to refresh sooner. Pagination, retries and
+manual refreshes can increase request usage.
+
 ## How it works
 
 Local observations use Git commands in the registered checkout. Remote

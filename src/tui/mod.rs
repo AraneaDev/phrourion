@@ -5,6 +5,7 @@ mod draw;
 mod event_loop;
 mod keys;
 mod path_input;
+mod theme;
 
 pub use app::{App, RowState};
 pub use draw::draw;
@@ -558,7 +559,7 @@ mod tests {
             terminal.draw(|f| draw(f, &mut app)).unwrap();
             let buffer = terminal.backend().buffer();
             let text: String = buffer.content.iter().map(|c| c.symbol()).collect();
-            assert!(text.contains("P H R O U R I O N"));
+            assert!(text.contains("◈ phrourion"));
             assert!(text.contains("aranea.dev"));
             let top: String = buffer
                 .content
@@ -566,7 +567,7 @@ mod tests {
                 .take(width as usize)
                 .map(|c| c.symbol())
                 .collect();
-            assert!(top.contains("P H R O U R I O N"));
+            assert!(top.contains("◈ phrourion"));
             assert!(!top.contains("aranea.dev"));
         }
     }
@@ -578,7 +579,7 @@ mod tests {
 
         assert!(buffer_contains(
             &buffer,
-            concat!("P H R O U R I O N  v", env!("CARGO_PKG_VERSION"))
+            concat!("◈ phrourion v", env!("CARGO_PKG_VERSION"))
         ));
     }
 
@@ -964,7 +965,7 @@ mod tests {
         assert_eq!(status_color(&loading_row), Color::DarkGray);
 
         let clean_row = test_row(LocalState::default());
-        assert_eq!(status_color(&clean_row), Color::Green);
+        assert_eq!(status_color(&clean_row), theme::THEME.accent);
     }
 
     #[test]
@@ -1023,7 +1024,7 @@ mod tests {
     fn ci_color_maps_each_label_to_its_own_color() {
         assert_eq!(ci_color("fail"), Color::Red);
         assert_eq!(ci_color("running"), Color::Yellow);
-        assert_eq!(ci_color("pass"), Color::Green);
+        assert_eq!(ci_color("pass"), theme::THEME.accent);
         assert_eq!(ci_color("!"), Color::Red);
         assert_eq!(ci_color("n/a"), Color::DarkGray);
         assert_eq!(ci_color("other"), Color::DarkGray);
@@ -1327,7 +1328,7 @@ mod tests {
     }
 
     #[test]
-    fn draw_animation_colors_rows_15_and_17_gray_and_others_cyan() {
+    fn draw_animation_colors_rows_15_and_17_gray_and_others_accent() {
         let scene = startup_scene(0);
         let backend = ratatui::backend::TestBackend::new(SCENE_WIDTH as u16, SCENE_HEIGHT as u16);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
@@ -1339,7 +1340,7 @@ mod tests {
             let expected = if y == 15 || y == 17 {
                 Color::DarkGray
             } else {
-                Color::Cyan
+                theme::THEME.accent
             };
             // The line's style applies across its whole rendered span
             // (including leading space characters), so column 0 reflects
@@ -1737,7 +1738,7 @@ mod tests {
 
         let mut calm_app = App::new(Vec::new());
         calm_app.rows.push(test_row(LocalState::default()));
-        assert_eq!(color_at_action(&mut calm_app), Color::Green);
+        assert_eq!(color_at_action(&mut calm_app), theme::THEME.accent);
     }
 
     #[test]
@@ -1797,6 +1798,24 @@ mod tests {
         assert_eq!(next_failure_count(3, true), 4);
         assert_eq!(next_failure_count(4, true), 4, "capped at 4");
         assert_eq!(next_failure_count(4, false), 0, "a success resets to 0");
+    }
+
+    #[test]
+    fn provider_polling_scales_per_host_and_backs_off() {
+        let mut row = test_row(LocalState::default());
+        row.repo.identity.kind = crate::model::ProviderKind::Github;
+        row.repo.identity.host = "github.com".into();
+        let mut rows = vec![row.clone(); 15];
+        let delay = |rows: &[RowState]| event_loop::provider_delay(rows, &rows[0]).as_secs();
+        assert_eq!(delay(&rows[..1]), 120);
+        assert_eq!(delay(&rows), 1800);
+        row.repo.identity.host = "example.org".into();
+        rows.push(row);
+        assert_eq!(delay(&rows), 1800);
+        rows[1].repo.release_workflows.push("release.yml".into());
+        assert_eq!(delay(&rows), 1812);
+        rows[0].failures = 1;
+        assert_eq!(delay(&rows), 3624);
     }
 
     #[test]

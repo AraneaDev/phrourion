@@ -81,7 +81,7 @@ Every remote collection carries a state: loading, fresh, stale, error, or unsupp
 
 CI in the overview refers to the remote default branch and identifies the observed commit in details. Pull request checks belong to each PR's head commit. Distinguish passing, failing, running, absent, and unknown checks.
 
-Local reads refresh every five seconds while the TUI is open; provider reads refresh every sixty seconds. Explicit refresh also fetches the selected remote to update Git tracking refs. Background fetch is off initially. Bound concurrent jobs, time out commands, back off after rate limits, and keep the interface responsive. Cache remote results outside repositories and show their age after an offline restart.
+Local reads refresh every five seconds while the TUI is open; provider reads refresh at a minimum interval of two minutes, scaled by the number of enabled repositories and GitHub release workflows on the host. Explicit refresh also fetches the selected remote to update Git tracking refs. Background Git fetch runs every minute with independent failure backoff. Bound concurrent jobs, time out commands, back off after rate limits, and keep the interface responsive. Cache remote results outside repositories and show their age after an offline restart.
 
 ## Release state
 
