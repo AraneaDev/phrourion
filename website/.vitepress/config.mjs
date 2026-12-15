@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const docs = fileURLToPath(new URL('../../docs/', import.meta.url))
 const repository = 'https://github.com/AraneaDev/phrourion'
-const base = '/phrourion/'
+const base = '/'
 const logo = 'data:image/svg+xml,' + encodeURIComponent(readFileSync(resolve(docs, 'media/mark.svg'), 'utf8'))
 const excluded = ['superpowers', 'audits']
 
@@ -49,7 +49,7 @@ function repositoryLinks(md) {
   })
 }
 
-const card = 'https://araneadev.github.io/phrourion/og-image.png'
+const card = 'https://phrourion.aranea.dev/og-image.png'
 const cardAlt = "Phrourion — Which repository needs you first?"
 
 export default defineConfig({

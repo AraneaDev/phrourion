@@ -6,7 +6,7 @@
 
 **Which repository needs you first?**
 
-[Install](#install) · [Documentation](https://araneadev.github.io/phrourion/) · [Tool page](https://aranea.dev/tools/phrourion)
+[Install](#install) · [Documentation](https://phrourion.aranea.dev/) · [Tool page](https://aranea.dev/tools/phrourion)
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/phrourion?label=release&include_prereleases)](https://github.com/AraneaDev/phrourion/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/phrourion/ci.yml?label=CI)](https://github.com/AraneaDev/phrourion/actions/workflows/ci.yml)
