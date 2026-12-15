@@ -14,27 +14,90 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Only nonempty pull requests confined to the listed docs paths qualify.
+  # Both sides of a rename count. Pushes and release evidence stay unchanged.
+  docs-scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Keep full checks outside pull requests
+        if: github.event_name != 'pull_request'
+        run: echo "Full checks requested."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check every path in the proposed merge
+        id: classify
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          paths=$(mktemp)
+          trap 'rm -f "$paths"' EXIT
+          git diff --no-ext-diff --no-textconv --name-only --no-renames -z HEAD^1 HEAD > "$paths"
+          [[ -s "$paths" ]] || exit 0
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              website/.vitepress/* | website/public/* | docs/*.md | docs/images/* | README.md) ;;
+              *) exit 0 ;;
+            esac
+          done < "$paths"
+          echo "docs_only=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.classify.outputs.docs_only == 'true'
+        with:
+          node-version: '24'
+      - name: Build and verify the documentation
+        if: steps.classify.outputs.docs_only == 'true'
+        run: |
+          npm --prefix website ci --ignore-scripts
+          npm --prefix website run build
+          npm --prefix website run check --if-present
+
   check:
+    needs: docs-scope
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - name: Require a successful documentation check or classification
+        env:
+          RESULT: ${{ needs.docs-scope.result }}
+        shell: bash
+        run: test "$RESULT" = success
       - uses: actions/checkout@v4
+        if: needs.docs-scope.outputs.docs_only != 'true'
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        if: needs.docs-scope.outputs.docs_only != 'true'
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        if: needs.docs-scope.outputs.docs_only != 'true'
       - name: Install screenshot tools
+        if: needs.docs-scope.outputs.docs_only != 'true'
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y librsvg2-bin imagemagick
       - run: cargo fmt -- --check
+        if: needs.docs-scope.outputs.docs_only != 'true'
       - run: cargo clippy --all-targets --all-features -- -D warnings
+        if: needs.docs-scope.outputs.docs_only != 'true'
       - run: cargo test
+        if: needs.docs-scope.outputs.docs_only != 'true'
       - name: Check generated screenshots
+        if: needs.docs-scope.outputs.docs_only != 'true'
         run: scripts/check-screenshot.sh
       - uses: taiki-e/install-action@cargo-llvm-cov
+        if: needs.docs-scope.outputs.docs_only != 'true'
       - name: Test with coverage
+        if: needs.docs-scope.outputs.docs_only != 'true'
         run: scripts/coverage.sh
       - name: Upload coverage report
+        if: needs.docs-scope.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
