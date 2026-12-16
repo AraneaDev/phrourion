@@ -26,10 +26,14 @@ Phrourion puts local changes, branch position, pull requests and checks in one t
 
 ## Install
 
-Pre-release. Use Git and Rust 1.85 or newer.
+[Download 1.0.0-rc.1](https://github.com/AraneaDev/phrourion/releases/tag/v1.0.0-rc.1) for Linux, macOS or Windows. This is a release candidate. Keep your previous version available while you try it.
+
+Install Git, [verify the checksum](docs/install.md#verify-the-download) and extract the archive. Put both `phro` and `phrourion` on your `PATH`. Both names run the same program.
+
+To build from source with Rust 1.88 or newer, run
 
 ```sh
-cargo install --git https://github.com/AraneaDev/phrourion --locked --bin phro --bin phrourion
+cargo install --git https://github.com/AraneaDev/phrourion --tag v1.0.0-rc.1 --locked --bin phro --bin phrourion
 ```
 
 ## Review your repositories

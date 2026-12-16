@@ -49,7 +49,6 @@ pub fn load(path: &Path) -> Result<Registry> {
     }
 }
 
-#[allow(clippy::incompatible_msrv)]
 pub fn update(path: &Path, change: impl FnOnce(&mut Registry) -> Result<()>) -> Result<()> {
     let parent = path
         .parent()
@@ -73,7 +72,7 @@ pub fn update(path: &Path, change: impl FnOnce(&mut Registry) -> Result<()>) -> 
             temp.persist(path)?;
             Ok(())
         })();
-        let _ = lock.unlock();
+        let _ = FileExt::unlock(&lock);
         result
     }
 }

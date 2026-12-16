@@ -66,15 +66,14 @@ fn executable_path(program: &str, path_value: Option<&OsStr>) -> Option<std::pat
 }
 
 fn selected_terminal(terminal_value: Option<&OsStr>, path_value: Option<&OsStr>) -> Result<String> {
-    if let Some(terminal) = terminal_value.and_then(|value| value.to_str()) {
-        if SUPPORTED_TERMINALS.contains(&terminal_name(terminal))
-            && let Some(path) = executable_path(terminal, path_value)
-        {
-            return path
-                .to_str()
-                .context("Terminal executable path is not valid UTF-8")
-                .map(str::to_owned);
-        }
+    if let Some(terminal) = terminal_value.and_then(|value| value.to_str())
+        && SUPPORTED_TERMINALS.contains(&terminal_name(terminal))
+        && let Some(path) = executable_path(terminal, path_value)
+    {
+        return path
+            .to_str()
+            .context("Terminal executable path is not valid UTF-8")
+            .map(str::to_owned);
     }
 
     SUPPORTED_TERMINALS

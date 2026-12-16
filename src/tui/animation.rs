@@ -76,7 +76,11 @@ fn tower_scene(frame: usize, exiting: bool) -> String {
             &mut grid,
             x,
             y + 2,
-            if step % 2 == 0 { "/ \\" } else { " /|" },
+            if step.is_multiple_of(2) {
+                "/ \\"
+            } else {
+                " /|"
+            },
         );
     }
     let lit = (!exiting && step == 5) || (exiting && step == 0);

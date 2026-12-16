@@ -1,24 +1,66 @@
 # Install and discover checkouts
 
-## Install
+## Download 1.0.0-rc.1
 
-Install globally for your user with a current stable Rust toolchain:
+Install Git and choose an archive from the [release candidate](https://github.com/AraneaDev/phrourion/releases/tag/v1.0.0-rc.1).
+Keep the previous version available until you have tried the new one. Rust is only
+needed for a source build.
 
-```bash
-cargo install --git https://github.com/AraneaDev/phrourion --locked --bin phro --bin phrourion
+| System | Archive name ends in |
+| --- | --- |
+| Linux on Intel or AMD, 64-bit | `x86_64-unknown-linux-gnu.tar.gz` |
+| Linux on ARM64 | `aarch64-unknown-linux-gnu.tar.gz` |
+| macOS on Apple silicon | `aarch64-apple-darwin.tar.gz` |
+| macOS on Intel | `x86_64-apple-darwin.tar.gz` |
+| Windows on Intel or AMD, 64-bit | `x86_64-pc-windows-msvc.zip` |
+
+Linux archives target glibc and are built on Ubuntu 24.04. Build from source
+if your distribution has an older runtime. Windows and macOS builds are unsigned.
+
+### Verify the download
+
+Download `SHA256SUMS` to the same folder as your archive. Compare the full hash
+for your filename before extracting it. For example, on x86-64 Linux run
+
+```sh
+sha256sum phrourion-1.0.0-rc.1-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-This installs both commands in Cargo's bin directory, usually
-`~/.cargo/bin`. Add that directory to your shell's `PATH` if needed, then run
-`phro` from any folder. No administrator access is required.
+On macOS use `shasum -a 256` followed by the archive name. In PowerShell use
+`Get-FileHash .\phrourion-1.0.0-rc.1-x86_64-pc-windows-msvc.zip -Algorithm SHA256`.
 
-From a local checkout, install the current source with:
+### Install, update or remove
 
-```bash
-cargo install --path . --locked --bin phro --bin phrourion --force
+Extract the archive into a new directory. Add that directory to your user
+`PATH` and open a new terminal. Run `phro --version` and `phrourion --version`.
+Both should show `1.0.0-rc.1`. If an older version appears, check the order of
+directories in `PATH`.
+
+To try the candidate with a separate registry, run these commands from the
+parent directory of your checkouts. Choose a new configuration filename.
+
+```sh
+phro --config ./trial.toml discover . --add
+phrourion --config ./trial.toml status
 ```
 
-Run the same command again to update an existing installation.
+To roll back, switch your `PATH` to the previous directory. To uninstall the
+archive, remove its directory from `PATH` and delete the extracted files.
+The repository registry and OS keyring entries are stored separately.
+
+## Build from source
+
+Use Rust 1.88 or newer, Git and a native build toolchain. Install both commands
+for your user with Cargo.
+
+```sh
+cargo install --git https://github.com/AraneaDev/phrourion --tag v1.0.0-rc.1 --locked --bin phro --bin phrourion
+```
+
+Cargo installs both commands in its bin directory, usually `~/.cargo/bin`.
+Use `cargo uninstall phrourion` to remove a Cargo installation.
+
+## Connect a provider
 
 The simplest interactive setup is the Accounts modal: start `phro`, press `s`,
 enter the provider, host, and token, then press Enter. Tokens are masked and
