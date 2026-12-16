@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.0-rc.2](https://github.com/AraneaDev/phrourion/compare/v1.0.0-rc.1...v1.0.0-rc.2) (2026-12-16)
+
+- Replace RC.1 with rebuilt downloads that update the affected JSON, URL, TLS and networking dependencies and remove yanked versions from the lockfile.
+- Check the lockfile against RustSec and reject yanked dependencies in the download workflow.
+- Keep the same repository registry and command names. Replace both RC.1 executables before starting the dashboard.
+
 ## [1.0.0-rc.1](https://github.com/AraneaDev/phrourion/compare/v0.8.3...v1.0.0-rc.1) (2026-12-16)
 
 - Package both command names for Linux, macOS and Windows and provide SHA-256 checksums.
