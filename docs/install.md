@@ -1,10 +1,10 @@
 # Install and discover checkouts
 
-## Download 1.0.0-rc.2
+## Download 1.0.0
 
-Install Git and choose an archive from the [release candidate](https://github.com/AraneaDev/phrourion/releases/tag/v1.0.0-rc.2).
-RC.2 supersedes RC.1 following a dependency audit. Replace both executables.
-Your existing registry works with RC.2. Rust is only needed for a source build.
+Install Git and choose an archive from the [stable release](https://github.com/AraneaDev/phrourion/releases/tag/v1.0.0).
+1.0.0 supersedes RC.1 following a dependency audit. Replace both executables.
+Your existing registry works with 1.0.0. Rust is only needed for a source build.
 
 | System | Archive name ends in |
 | --- | --- |
@@ -23,20 +23,20 @@ Download `SHA256SUMS` to the same folder as your archive. Compare the full hash
 for your filename before extracting it. For example, on x86-64 Linux run
 
 ```sh
-sha256sum phrourion-1.0.0-rc.2-x86_64-unknown-linux-gnu.tar.gz
+sha256sum phrourion-1.0.0-x86_64-unknown-linux-gnu.tar.gz
 ```
 
 On macOS use `shasum -a 256` followed by the archive name. In PowerShell use
-`Get-FileHash .\phrourion-1.0.0-rc.2-x86_64-pc-windows-msvc.zip -Algorithm SHA256`.
+`Get-FileHash .\phrourion-1.0.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256`.
 
 ### Install, update or remove
 
 Extract the archive into a new directory. Add that directory to your user
 `PATH` and open a new terminal. Run `phro --version` and `phrourion --version`.
-Both should show `1.0.0-rc.2`. If an older version appears, check the order of
+Both should show `1.0.0`. If an older version appears, check the order of
 directories in `PATH`.
 
-To try the candidate with a separate registry, run these commands from the
+To try Phrourion with a separate registry, run these commands from the
 parent directory of your checkouts. Choose a new configuration filename.
 
 ```sh
@@ -54,7 +54,7 @@ Use Rust 1.88 or newer, Git and a native build toolchain. Install both commands
 for your user with Cargo.
 
 ```sh
-cargo install --git https://github.com/AraneaDev/phrourion --tag v1.0.0-rc.2 --locked --bin phro --bin phrourion
+cargo install --git https://github.com/AraneaDev/phrourion --tag v1.0.0 --locked --bin phro --bin phrourion
 ```
 
 Cargo installs both commands in its bin directory, usually `~/.cargo/bin`.
