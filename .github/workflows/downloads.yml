@@ -1,0 +1,56 @@
+name: Release downloads
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - scripts/package-release.py
+      - .github/workflows/downloads.yml
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Package and test ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: windows-2025, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build both commands
+        run: cargo build --release --locked --bin phro --bin phrourion
+      - name: Pack and run both commands from a fresh extraction
+        run: python scripts/package-release.py ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: download-${{ matrix.target }}
+          path: target/downloads/*
+          if-no-files-found: error
+          compression-level: 0
+
+  minimum:
+    name: Check minimum Rust version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - run: cargo check --locked --bin phro --bin phrourion

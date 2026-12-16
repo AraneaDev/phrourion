@@ -1,8 +1,8 @@
 [package]
 name = "phrourion"
-version = "0.8.3"
+version = "1.0.0-rc.1"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "A terminal watch post for local repositories, remote branches, checks, and releases"
 license = "MIT"
 repository = "https://github.com/AraneaDev/phrourion"

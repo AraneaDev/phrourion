@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.0-rc.1](https://github.com/AraneaDev/phrourion/compare/v0.8.3...v1.0.0-rc.1) (2026-12-16)
+
+- Package both command names for Linux, macOS and Windows and provide SHA-256 checksums.
+- Test discovery and status from the extracted archive on each target.
+- Correct the minimum Rust version for source builds to 1.88. The dashboard and registry format are unchanged from 0.8.3.
+
 ## [0.8.3](https://github.com/AraneaDev/phrourion/compare/v0.8.2...v0.8.3) (2026-12-13)
 
 
