@@ -54,3 +54,15 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.88.0
       - run: cargo check --locked --bin phro --bin phrourion
+
+  audit:
+    name: Audit release dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit@0.23.0
+      - run: cargo audit --deny yanked
