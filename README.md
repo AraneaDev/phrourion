@@ -15,7 +15,7 @@
 [![Language](https://img.shields.io/github/languages/top/AraneaDev/phrourion)](https://github.com/AraneaDev/phrourion)
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/phrourion?label=last%20commit)](https://github.com/AraneaDev/phrourion/commits/main)
 [![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
-[![Status](https://img.shields.io/badge/status-pre--release-orange)](#install)
+[![Status](https://img.shields.io/badge/status-stable-2b8a3e)](#install)
 [![Website](https://img.shields.io/badge/website-aranea.dev-0b7285)](https://aranea.dev/tools/phrourion)
 
 </div>
