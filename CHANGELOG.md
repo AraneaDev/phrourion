@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.0](https://github.com/AraneaDev/phrourion/compare/v1.0.0...v1.1.0) (2026-12-24)
+
+### Features
+
+- Give the dashboard a new look, shared with Nekyia: figure tiles, a sidebar with workspaces, a striped repository list that gets most of the screen, and the details in cards below it.
+- Fit the layout to the window. Panes become single lines on smaller terminals, and terminals with sixteen colors get lines instead of backgrounds.
+- Recognize true color in Windows Terminal, including WSL, and use a palette of its own for 256 colors.
+- Show failed and running checks in their own color in the details.
+- Open and quit at once: the startup and exit animations are gone.
+
+### Bug Fixes
+
+- Release the repository lock as soon as an action ends. A Git process starting at the same moment could keep it a little longer, so the next action failed with "Another Phrourion action is using this repository".
+
 ## [1.0.0](https://github.com/AraneaDev/phrourion/compare/v1.0.0-rc.1...v1.0.0) (2026-12-16)
 
 - Replace RC.1 with rebuilt downloads that update the affected JSON, URL, TLS and networking dependencies and remove yanked versions from the lockfile.
@@ -127,5 +141,19 @@
 * widen branch column and right-align status columns ([#5](https://github.com/AraneaDev/phrourion/issues/5)) ([ccea66b](https://github.com/AraneaDev/phrourion/commit/ccea66b0094652465fc292a7e48efbdc188330b7))
 
 ## Changelog
+
+## [1.1.0](https://github.com/AraneaDev/phrourion/compare/v1.0.0...v1.1.0) (2026-12-24)
+
+### Features
+
+- Give the dashboard a new look, shared with Nekyia: figure tiles, a sidebar with workspaces, a striped repository list that gets most of the screen, and the details in cards below it.
+- Fit the layout to the window. Panes become single lines on smaller terminals, and terminals with sixteen colors get lines instead of backgrounds.
+- Recognize true color in Windows Terminal, including WSL, and use a palette of its own for 256 colors.
+- Show failed and running checks in their own color in the details.
+- Open and quit at once: the startup and exit animations are gone.
+
+### Bug Fixes
+
+- Release the repository lock as soon as an action ends. A Git process starting at the same moment could keep it a little longer, so the next action failed with "Another Phrourion action is using this repository".
 
 All notable changes to Phrourion are documented here.

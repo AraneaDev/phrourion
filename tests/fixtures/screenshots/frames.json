@@ -3,33 +3,85 @@
     {
       "label": "loading",
       "repos": [
-        {"name": "phrourion", "local": null, "remote": {"ci": "loading"}},
-        {"name": "alpheus", "local": null, "remote": {"ci": "loading"}},
-        {"name": "forgejo", "local": null, "remote": {"ci": "loading"}}
+        {"name": "phrourion", "workspaces": ["tools"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "billing-api", "workspaces": ["backend"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "alpheus", "workspaces": ["tools", "website"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "web-console", "workspaces": ["website"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "auth-service", "workspaces": ["backend"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "design-system", "workspaces": ["website"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "job-runner", "workspaces": ["backend"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "cli-toolkit", "workspaces": ["tools"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "docs-site", "workspaces": ["website"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "forgejo", "workspaces": ["infra"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "backup-scripts", "workspaces": ["infra"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "edge-proxy", "workspaces": ["infra"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "metrics-agent", "workspaces": ["infra", "tools"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "terraform-modules", "workspaces": ["infra"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "search-index", "workspaces": ["backend"], "local": null, "remote": {"ci": "loading"}},
+        {"name": "image-resizer", "workspaces": ["backend"], "local": null, "remote": {"ci": "loading"}}
       ]
     },
     {
       "label": "healthy",
       "repos": [
-        {"name": "phrourion", "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "alpheus", "local": {"branch": "main", "head": "b2c3d4e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "forgejo", "local": {"branch": "main", "head": "c3d4e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
+        {"name": "phrourion", "workspaces": ["tools"], "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "billing-api", "workspaces": ["backend"], "local": {"branch": "main", "head": "b50a54e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "alpheus", "workspaces": ["tools", "website"], "local": {"branch": "main", "head": "c861e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "web-console", "workspaces": ["website"], "local": {"branch": "main", "head": "dbb9770", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "auth-service", "workspaces": ["backend"], "local": {"branch": "main", "head": "ef11081", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "design-system", "workspaces": ["website"], "local": {"branch": "main", "head": "0268992", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "job-runner", "workspaces": ["backend"], "local": {"branch": "main", "head": "15c02a3", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "cli-toolkit", "workspaces": ["tools"], "local": {"branch": "main", "head": "2917bb4", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "docs-site", "workspaces": ["website"], "local": {"branch": "main", "head": "3c6f4c5", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "forgejo", "workspaces": ["infra"], "local": {"branch": "main", "head": "4fc6dd6", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "backup-scripts", "workspaces": ["infra"], "local": {"branch": "main", "head": "631e6e7", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "edge-proxy", "workspaces": ["infra"], "local": {"branch": "main", "head": "7675ff8", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "metrics-agent", "workspaces": ["infra", "tools"], "local": {"branch": "main", "head": "89cd909", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "terraform-modules", "workspaces": ["infra"], "local": {"branch": "main", "head": "9d2521a", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "search-index", "workspaces": ["backend"], "local": {"branch": "main", "head": "b07cb2b", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "image-resizer", "workspaces": ["backend"], "local": {"branch": "main", "head": "c3d443c", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
       ]
     },
     {
       "label": "attention",
       "repos": [
-        {"name": "phrourion", "local": {"branch": "feature/header", "head": "d4e5f6a", "upstream": "origin/feature/header", "modified": 2}, "remote": {"prs": 2, "review_requests": 1, "proposals": 1, "drafts": 1, "ci": "fail"}},
-        {"name": "alpheus", "local": {"branch": "main", "head": "e5f6a7b", "upstream": "origin/main", "behind": 3}, "remote": {"issues": 2, "ci": "pass"}},
-        {"name": "forgejo", "local": {"branch": "main", "head": "f6a7b8c", "upstream": "origin/main"}, "remote": {"prs": 1, "ci": "pass"}}
+        {"name": "phrourion", "workspaces": ["tools"], "local": {"branch": "feature/header", "head": "a1b2c3d", "upstream": "origin/feature/header", "modified": 2}, "remote": {"prs": 2, "review_requests": 1, "proposals": 1, "drafts": 1, "ci": "fail"}},
+        {"name": "billing-api", "workspaces": ["backend"], "local": {"branch": "main", "head": "b50a54e", "upstream": "origin/main", "modified": 3}, "remote": {"prs": 1, "ci": "pass"}},
+        {"name": "alpheus", "workspaces": ["tools", "website"], "local": {"branch": "main", "head": "c861e5f", "upstream": "origin/main", "behind": 3}, "remote": {"issues": 2, "ci": "pass"}},
+        {"name": "web-console", "workspaces": ["website"], "local": {"branch": "feat/filters", "head": "dbb9770", "upstream": "origin/feat/filters", "ahead": 2}, "remote": {"prs": 4, "review_requests": 2, "issues": 7, "ci": "pass"}},
+        {"name": "auth-service", "workspaces": ["backend"], "local": {"branch": "main", "head": "ef11081", "upstream": "origin/main", "behind": 1}, "remote": {"prs": 1, "issues": 3, "ci": "pass"}},
+        {"name": "design-system", "workspaces": ["website"], "local": {"branch": "next", "head": "0268992", "upstream": "origin/next", "ahead": 5}, "remote": {"prs": 2, "issues": 4, "ci": "pass"}},
+        {"name": "job-runner", "workspaces": ["backend"], "local": {"branch": "fix/retry-budget", "head": "15c02a3", "upstream": "origin/fix/retry-budget", "modified": 4, "untracked": 2}, "remote": {"prs": 1, "ci": "pass"}},
+        {"name": "cli-toolkit", "workspaces": ["tools"], "local": {"branch": "main", "head": "2917bb4", "upstream": "origin/main"}, "remote": {"proposals": 1, "ci": "pass"}},
+        {"name": "docs-site", "workspaces": ["website"], "local": {"branch": "main", "head": "3c6f4c5", "upstream": "origin/main", "untracked": 1}, "remote": {"issues": 1, "ci": "pass"}},
+        {"name": "forgejo", "workspaces": ["infra"], "local": {"branch": "main", "head": "4fc6dd6", "upstream": "origin/main"}, "remote": {"prs": 1, "ci": "pass"}},
+        {"name": "backup-scripts", "workspaces": ["infra"], "local": {"branch": "main", "head": "631e6e7", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "edge-proxy", "workspaces": ["infra"], "local": {"branch": "main", "head": "7675ff8", "upstream": "origin/main"}, "remote": {"issues": 2, "ci": "pass"}},
+        {"name": "metrics-agent", "workspaces": ["infra", "tools"], "local": {"branch": "main", "head": "89cd909", "upstream": "origin/main"}, "remote": {"prs": 1, "issues": 1, "ci": "pass"}},
+        {"name": "terraform-modules", "workspaces": ["infra"], "local": {"branch": "main", "head": "9d2521a", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "search-index", "workspaces": ["backend"], "local": {"branch": "main", "head": "b07cb2b", "upstream": "origin/main"}, "remote": {"issues": 5, "ci": "pass"}},
+        {"name": "image-resizer", "workspaces": ["backend"], "local": {"branch": "main", "head": "c3d443c", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
       ]
     },
     {
       "label": "recovered",
       "repos": [
-        {"name": "phrourion", "local": {"branch": "main", "head": "a7b8c9d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "alpheus", "local": {"branch": "main", "head": "b8c9d0e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "forgejo", "local": {"branch": "main", "head": "c9d0e1f", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
+        {"name": "phrourion", "workspaces": ["tools"], "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "billing-api", "workspaces": ["backend"], "local": {"branch": "main", "head": "b50a54e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "alpheus", "workspaces": ["tools", "website"], "local": {"branch": "main", "head": "c861e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "web-console", "workspaces": ["website"], "local": {"branch": "main", "head": "dbb9770", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "auth-service", "workspaces": ["backend"], "local": {"branch": "main", "head": "ef11081", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "design-system", "workspaces": ["website"], "local": {"branch": "main", "head": "0268992", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "job-runner", "workspaces": ["backend"], "local": {"branch": "main", "head": "15c02a3", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "cli-toolkit", "workspaces": ["tools"], "local": {"branch": "main", "head": "2917bb4", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "docs-site", "workspaces": ["website"], "local": {"branch": "main", "head": "3c6f4c5", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "forgejo", "workspaces": ["infra"], "local": {"branch": "main", "head": "4fc6dd6", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "backup-scripts", "workspaces": ["infra"], "local": {"branch": "main", "head": "631e6e7", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "edge-proxy", "workspaces": ["infra"], "local": {"branch": "main", "head": "7675ff8", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "metrics-agent", "workspaces": ["infra", "tools"], "local": {"branch": "main", "head": "89cd909", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "terraform-modules", "workspaces": ["infra"], "local": {"branch": "main", "head": "9d2521a", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "search-index", "workspaces": ["backend"], "local": {"branch": "main", "head": "b07cb2b", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "image-resizer", "workspaces": ["backend"], "local": {"branch": "main", "head": "c3d443c", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
       ]
     }
   ],
@@ -37,33 +89,85 @@
     {
       "label": "help-1",
       "repos": [
-        {"name": "phrourion", "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "alpheus", "local": {"branch": "main", "head": "b2c3d4e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "forgejo", "local": {"branch": "main", "head": "c3d4e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
+        {"name": "phrourion", "workspaces": ["tools"], "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "billing-api", "workspaces": ["backend"], "local": {"branch": "main", "head": "b50a54e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "alpheus", "workspaces": ["tools", "website"], "local": {"branch": "main", "head": "c861e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "web-console", "workspaces": ["website"], "local": {"branch": "main", "head": "dbb9770", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "auth-service", "workspaces": ["backend"], "local": {"branch": "main", "head": "ef11081", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "design-system", "workspaces": ["website"], "local": {"branch": "main", "head": "0268992", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "job-runner", "workspaces": ["backend"], "local": {"branch": "main", "head": "15c02a3", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "cli-toolkit", "workspaces": ["tools"], "local": {"branch": "main", "head": "2917bb4", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "docs-site", "workspaces": ["website"], "local": {"branch": "main", "head": "3c6f4c5", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "forgejo", "workspaces": ["infra"], "local": {"branch": "main", "head": "4fc6dd6", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "backup-scripts", "workspaces": ["infra"], "local": {"branch": "main", "head": "631e6e7", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "edge-proxy", "workspaces": ["infra"], "local": {"branch": "main", "head": "7675ff8", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "metrics-agent", "workspaces": ["infra", "tools"], "local": {"branch": "main", "head": "89cd909", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "terraform-modules", "workspaces": ["infra"], "local": {"branch": "main", "head": "9d2521a", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "search-index", "workspaces": ["backend"], "local": {"branch": "main", "head": "b07cb2b", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "image-resizer", "workspaces": ["backend"], "local": {"branch": "main", "head": "c3d443c", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
       ]
     },
     {
       "label": "help-2",
       "repos": [
-        {"name": "phrourion", "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "alpheus", "local": {"branch": "main", "head": "b2c3d4e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "forgejo", "local": {"branch": "main", "head": "c3d4e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
+        {"name": "phrourion", "workspaces": ["tools"], "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "billing-api", "workspaces": ["backend"], "local": {"branch": "main", "head": "b50a54e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "alpheus", "workspaces": ["tools", "website"], "local": {"branch": "main", "head": "c861e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "web-console", "workspaces": ["website"], "local": {"branch": "main", "head": "dbb9770", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "auth-service", "workspaces": ["backend"], "local": {"branch": "main", "head": "ef11081", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "design-system", "workspaces": ["website"], "local": {"branch": "main", "head": "0268992", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "job-runner", "workspaces": ["backend"], "local": {"branch": "main", "head": "15c02a3", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "cli-toolkit", "workspaces": ["tools"], "local": {"branch": "main", "head": "2917bb4", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "docs-site", "workspaces": ["website"], "local": {"branch": "main", "head": "3c6f4c5", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "forgejo", "workspaces": ["infra"], "local": {"branch": "main", "head": "4fc6dd6", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "backup-scripts", "workspaces": ["infra"], "local": {"branch": "main", "head": "631e6e7", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "edge-proxy", "workspaces": ["infra"], "local": {"branch": "main", "head": "7675ff8", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "metrics-agent", "workspaces": ["infra", "tools"], "local": {"branch": "main", "head": "89cd909", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "terraform-modules", "workspaces": ["infra"], "local": {"branch": "main", "head": "9d2521a", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "search-index", "workspaces": ["backend"], "local": {"branch": "main", "head": "b07cb2b", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "image-resizer", "workspaces": ["backend"], "local": {"branch": "main", "head": "c3d443c", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
       ]
     },
     {
       "label": "help-3",
       "repos": [
-        {"name": "phrourion", "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "alpheus", "local": {"branch": "main", "head": "b2c3d4e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "forgejo", "local": {"branch": "main", "head": "c3d4e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
+        {"name": "phrourion", "workspaces": ["tools"], "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "billing-api", "workspaces": ["backend"], "local": {"branch": "main", "head": "b50a54e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "alpheus", "workspaces": ["tools", "website"], "local": {"branch": "main", "head": "c861e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "web-console", "workspaces": ["website"], "local": {"branch": "main", "head": "dbb9770", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "auth-service", "workspaces": ["backend"], "local": {"branch": "main", "head": "ef11081", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "design-system", "workspaces": ["website"], "local": {"branch": "main", "head": "0268992", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "job-runner", "workspaces": ["backend"], "local": {"branch": "main", "head": "15c02a3", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "cli-toolkit", "workspaces": ["tools"], "local": {"branch": "main", "head": "2917bb4", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "docs-site", "workspaces": ["website"], "local": {"branch": "main", "head": "3c6f4c5", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "forgejo", "workspaces": ["infra"], "local": {"branch": "main", "head": "4fc6dd6", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "backup-scripts", "workspaces": ["infra"], "local": {"branch": "main", "head": "631e6e7", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "edge-proxy", "workspaces": ["infra"], "local": {"branch": "main", "head": "7675ff8", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "metrics-agent", "workspaces": ["infra", "tools"], "local": {"branch": "main", "head": "89cd909", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "terraform-modules", "workspaces": ["infra"], "local": {"branch": "main", "head": "9d2521a", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "search-index", "workspaces": ["backend"], "local": {"branch": "main", "head": "b07cb2b", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "image-resizer", "workspaces": ["backend"], "local": {"branch": "main", "head": "c3d443c", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
       ]
     },
     {
       "label": "help-4",
       "repos": [
-        {"name": "phrourion", "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "alpheus", "local": {"branch": "main", "head": "b2c3d4e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
-        {"name": "forgejo", "local": {"branch": "main", "head": "c3d4e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
+        {"name": "phrourion", "workspaces": ["tools"], "local": {"branch": "main", "head": "a1b2c3d", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "billing-api", "workspaces": ["backend"], "local": {"branch": "main", "head": "b50a54e", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "alpheus", "workspaces": ["tools", "website"], "local": {"branch": "main", "head": "c861e5f", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "web-console", "workspaces": ["website"], "local": {"branch": "main", "head": "dbb9770", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "auth-service", "workspaces": ["backend"], "local": {"branch": "main", "head": "ef11081", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "design-system", "workspaces": ["website"], "local": {"branch": "main", "head": "0268992", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "job-runner", "workspaces": ["backend"], "local": {"branch": "main", "head": "15c02a3", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "cli-toolkit", "workspaces": ["tools"], "local": {"branch": "main", "head": "2917bb4", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "docs-site", "workspaces": ["website"], "local": {"branch": "main", "head": "3c6f4c5", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "forgejo", "workspaces": ["infra"], "local": {"branch": "main", "head": "4fc6dd6", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "backup-scripts", "workspaces": ["infra"], "local": {"branch": "main", "head": "631e6e7", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "edge-proxy", "workspaces": ["infra"], "local": {"branch": "main", "head": "7675ff8", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "metrics-agent", "workspaces": ["infra", "tools"], "local": {"branch": "main", "head": "89cd909", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "terraform-modules", "workspaces": ["infra"], "local": {"branch": "main", "head": "9d2521a", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "search-index", "workspaces": ["backend"], "local": {"branch": "main", "head": "b07cb2b", "upstream": "origin/main"}, "remote": {"ci": "pass"}},
+        {"name": "image-resizer", "workspaces": ["backend"], "local": {"branch": "main", "head": "c3d443c", "upstream": "origin/main"}, "remote": {"ci": "pass"}}
       ]
     }
   ]

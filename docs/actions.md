@@ -28,8 +28,8 @@ working tree is clean and no local branch already has the target name; it fetche
 GitHub's `refs/pull/<number>/head` and creates a new local branch (`pr/<number>`)
 from it. Phrourion never stashes changes, resets, rebases, or resolves conflicts.
 
-The footer keeps the startup guidance compact: `? help · Enter details · /
-filter · r refresh · q quit`. Press `?` or `F1` for the complete, contextual
+The footer keeps the startup guidance compact: `? help`, `Enter details`, `/
+filter`, `r refresh` and `q quit`. Press `?` or `F1` for the complete, contextual
 keyboard reference; `F1` also opens it from input and confirmation prompts.
 Closing help returns to the interrupted prompt.
 
