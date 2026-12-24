@@ -29,7 +29,7 @@ Branches main, fix/execution
 Release  latest v5.1.1 | no pending release PRs
 Action   Pull main: 2 incoming commits
 
-? help · Enter details · / filter · r refresh · q quit
+? help   Enter details   / filter   r refresh   q quit
 ```
 
 The upper table lists repositories. The lower pane shows the selected repository and its exact folder. Details provide tabs for working tree changes, branches, pull requests, releases, and action output. Narrow terminals hide secondary columns while retaining all fields in details.

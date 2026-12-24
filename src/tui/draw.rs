@@ -6,24 +6,25 @@ use super::{
     },
     cache::CACHE_PLACEHOLDER,
     keys,
+    layout::{
+        DashboardLayout, FOOTER_ROWS, Figures, Workspaces, band_rows, dashboard_layout,
+        scroll_thumb, shares, strip_window,
+    },
 };
-use crate::{
-    git::LocalState,
-    model::{Observation, RemoteState, clean},
-};
+use crate::model::{Observation, RemoteState, clean};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     prelude::Alignment,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Cell, Clear, Paragraph, Row, Table, TableState, Wrap},
+    widgets::{Block, Cell, Clear, HighlightSpacing, Paragraph, Row, Table, TableState, Wrap},
 };
 
 pub(super) fn attention_priority_color(priority: AttentionPriority) -> Color {
     match priority {
-        AttentionPriority::Problem => Color::Red,
-        AttentionPriority::Pending | AttentionPriority::LocalWork => Color::Yellow,
+        AttentionPriority::Problem => THEME.error,
+        AttentionPriority::Pending | AttentionPriority::LocalWork => THEME.warning,
         AttentionPriority::Quiet => Color::Reset,
     }
 }
@@ -71,8 +72,8 @@ pub(super) fn worse_state(a: CellState, b: CellState) -> CellState {
 pub(super) fn state_color(cell: CellState, data_color: Color) -> Color {
     match cell {
         CellState::Data => data_color,
-        CellState::Loading | CellState::Unsupported => Color::DarkGray,
-        CellState::Error => Color::Red,
+        CellState::Loading | CellState::Unsupported => THEME.quiet,
+        CellState::Error => THEME.error,
     }
 }
 
@@ -83,7 +84,7 @@ pub(super) fn state_color(cell: CellState, data_color: Color) -> Color {
 pub(super) fn count_color<T>(value: &Observation<Vec<T>>, accent: Color) -> Color {
     match cell_state(value) {
         CellState::Data if value.data.as_ref().is_some_and(|v| !v.is_empty()) => accent,
-        CellState::Data => Color::DarkGray,
+        CellState::Data => THEME.quiet,
         other => state_color(other, accent),
     }
 }
@@ -97,11 +98,7 @@ pub(super) fn count_color_combined<T, U>(
         CellState::Data => {
             let any_nonempty = a.data.as_ref().is_some_and(|v| !v.is_empty())
                 || b.data.as_ref().is_some_and(|v| !v.is_empty());
-            if any_nonempty {
-                accent
-            } else {
-                Color::DarkGray
-            }
+            if any_nonempty { accent } else { THEME.quiet }
         }
         other => state_color(other, accent),
     }
@@ -120,18 +117,6 @@ pub(super) fn spinner_frame(frame: usize) -> &'static str {
     ["·", "∘", "○", "◌", "○", "∘"][frame % 6]
 }
 
-pub(super) fn meter(value: usize, total: usize, width: usize) -> String {
-    if width == 0 {
-        return String::new();
-    }
-    let filled = if total == 0 {
-        0
-    } else {
-        value.saturating_mul(width).div_ceil(total).min(width)
-    };
-    format!("{}{}", "█".repeat(filled), " ".repeat(width - filled))
-}
-
 pub(super) fn action_message(
     dirty: usize,
     behind: usize,
@@ -140,7 +125,10 @@ pub(super) fn action_message(
     prs: usize,
 ) -> String {
     if failures > 0 {
-        return format!("inspect {failures} failing checks");
+        return format!(
+            "inspect {failures} failing check{}",
+            if failures == 1 { "" } else { "s" }
+        );
     }
     if dirty > 0 {
         return format!(
@@ -203,22 +191,38 @@ pub(super) fn triage(app: &App) -> (usize, usize, usize, usize, usize, usize, St
     )
 }
 
-pub(super) fn health_glyph(row: &RowState) -> &'static str {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Health {
+    Error,
+    Dirty,
+    Behind,
+    Loading,
+    Calm,
+}
+
+pub(super) fn health(row: &RowState) -> Health {
     if cell_state(&row.local) == CellState::Error
         || cell_state(&row.remote.default_branch) == CellState::Error
         || cell_state(&row.remote.ci) == CellState::Error
     {
-        "!"
-    } else if row.local.data.as_ref().is_some_and(LocalState::dirty) {
-        "◆"
-    } else if row.local.data.as_ref().is_some_and(|s| s.behind > 0) {
-        "↓"
-    } else if row.local.data.is_none() && (row.local_busy || row.remote_busy) {
-        spinner_frame(animation_frame())
-    } else if row.local.data.is_none() {
-        "·"
-    } else {
-        "●"
+        return Health::Error;
+    }
+    match &row.local.data {
+        None => Health::Loading,
+        Some(local) if local.dirty() => Health::Dirty,
+        Some(local) if local.behind > 0 => Health::Behind,
+        Some(_) => Health::Calm,
+    }
+}
+
+pub(super) fn health_glyph(row: &RowState) -> &'static str {
+    match health(row) {
+        Health::Error => "!",
+        Health::Dirty => "◆",
+        Health::Behind => "↓",
+        Health::Loading if row.local_busy || row.remote_busy => spinner_frame(animation_frame()),
+        Health::Loading => "·",
+        Health::Calm => "●",
     }
 }
 
@@ -231,23 +235,25 @@ pub(super) fn animation_frame() -> usize {
 }
 
 pub(super) fn status_color(row: &RowState) -> Color {
-    match health_glyph(row) {
-        "!" => Color::Red,
-        "◆" | "↓" => Color::Yellow,
-        "·" => Color::DarkGray,
-        _ => THEME.accent,
+    match health(row) {
+        Health::Error => THEME.error,
+        Health::Dirty | Health::Behind => THEME.warning,
+        Health::Loading => THEME.quiet,
+        Health::Calm => THEME.accent,
     }
 }
 
 pub(super) fn ci_color(label: &str) -> Color {
     match label {
-        "fail" => Color::Red,
-        "running" => Color::Yellow,
+        "fail" => THEME.error,
+        "running" => THEME.warning,
         "pass" => THEME.accent,
-        "!" => Color::Red,
-        _ => Color::DarkGray, // "n/a", "…", "absent", "other"
+        "!" => THEME.error,
+        _ => THEME.quiet, // "n/a", "…", "absent", "other"
     }
 }
+
+const CI_RUNNING_MARKERS: &[&str] = &["queued", "pending", "in_progress", "waiting", "requested"];
 
 pub(super) fn ci_label(state: &RemoteState) -> String {
     let observation = &state.ci;
@@ -265,11 +271,9 @@ pub(super) fn ci_label(state: &RemoteState) -> String {
     {
         return "fail".into();
     }
-    if v.iter().any(|i| {
-        ["queued", "pending", "in_progress", "waiting", "requested"]
-            .iter()
-            .any(|s| i.detail.contains(s))
-    }) {
+    if v.iter()
+        .any(|i| CI_RUNNING_MARKERS.iter().any(|s| i.detail.contains(s)))
+    {
         return "running".into();
     }
     if v.iter().all(|i| {
@@ -285,25 +289,59 @@ pub(super) fn ci_label(state: &RemoteState) -> String {
     "other".into()
 }
 
-pub(super) fn items(label: &str, observation: &Observation<Vec<crate::model::Item>>) -> String {
-    let mut s = format!("{label} [{}]\n", observation.label());
+/// The outcome of a check or workflow run, whose detail starts with "status conclusion".
+fn check_color(item: &crate::model::Item) -> Color {
+    let words = item.detail.split_whitespace().take(2).collect::<Vec<_>>();
+    if words.iter().any(|word| CI_FAIL_MARKERS.contains(word)) {
+        THEME.error
+    } else if words.iter().any(|word| CI_RUNNING_MARKERS.contains(word)) {
+        THEME.warning
+    } else {
+        THEME.accent
+    }
+}
+
+pub(super) fn items(
+    label: &str,
+    observation: &Observation<Vec<crate::model::Item>>,
+) -> Vec<Line<'static>> {
+    section(label, observation, |_| THEME.accent)
+}
+
+/// A section of the details: a heading with its age, then every item with a bullet.
+fn section(
+    label: &str,
+    observation: &Observation<Vec<crate::model::Item>>,
+    color: fn(&crate::model::Item) -> Color,
+) -> Vec<Line<'static>> {
+    let (title, remark) = match label.find(" (") {
+        Some(at) => label.split_at(at),
+        None => (label, ""),
+    };
+    let mut lines = vec![Line::from(vec![
+        Span::styled(title.to_string(), heading_style()),
+        Span::styled(format!("{remark}  {}", observation.label()), quiet()),
+    ])];
     if let Some(error) = &observation.error {
-        s.push_str(&format!("{}\n", clean(error)));
+        lines.push(Line::styled(clean(error), Style::default().fg(THEME.error)));
     }
     if let Some(items) = &observation.data {
         if items.is_empty() {
-            s.push_str("None observed\n");
+            lines.push(Line::styled("None observed", quiet()));
         }
         for item in items {
-            s.push_str(&format!(
-                "{}\n  {}\n  {}\n",
-                clean(&item.title),
-                clean(&item.detail),
-                clean(&item.url)
-            ));
+            lines.push(Line::from(vec![
+                Span::styled("● ", Style::default().fg(color(item))),
+                Span::raw(clean(&item.title)),
+            ]));
+            for text in [&item.detail, &item.url] {
+                if !text.is_empty() {
+                    lines.push(Line::styled(format!("  {}", clean(text)), quiet()));
+                }
+            }
         }
     }
-    s
+    lines
 }
 
 const HELP_MAX_WIDTH: u16 = 98;
@@ -350,8 +388,14 @@ fn draw_accounts_modal(frame: &mut Frame, app: &App) {
     );
     let block = Block::bordered()
         .title(" Provider accounts ")
+        .title_style(
+            Style::default()
+                .fg(THEME.accent)
+                .add_modifier(Modifier::BOLD),
+        )
+        .style(pane_style())
         .title_alignment(Alignment::Center)
-        .border_style(Style::default().fg(THEME.accent));
+        .border_style(Style::default().fg(THEME.ruled));
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
@@ -380,11 +424,7 @@ fn draw_accounts_modal(frame: &mut Frame, app: &App) {
         Line::from(vec![
             Span::styled(
                 format!("{label:<9}"),
-                Style::default().fg(if active {
-                    THEME.accent
-                } else {
-                    Color::DarkGray
-                }),
+                Style::default().fg(if active { THEME.accent } else { THEME.quiet }),
             ),
             Span::raw(value.to_string()),
         ])
@@ -395,7 +435,7 @@ fn draw_accounts_modal(frame: &mut Frame, app: &App) {
         } else {
             rows.join("\n")
         },
-        Style::default().fg(Color::DarkGray),
+        Style::default().fg(THEME.quiet),
     )];
     lines.push(Line::default());
     lines.push(field(
@@ -412,7 +452,7 @@ fn draw_accounts_modal(frame: &mut Frame, app: &App) {
     lines.push(Line::default());
     lines.push(Line::styled(
         "Tab/Shift-Tab fields · Enter save · Esc close",
-        Style::default().fg(Color::DarkGray),
+        Style::default().fg(THEME.quiet),
     ));
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
@@ -431,11 +471,7 @@ fn help_lines(groups: &[keys::BindingGroup], app: &App, stack_rows: bool) -> Vec
         ));
         for binding in group.bindings {
             let available = binding.is_available(app.current().is_some(), app.action_busy);
-            let tone = if available {
-                Color::Reset
-            } else {
-                Color::DarkGray
-            };
+            let tone = if available { Color::Reset } else { THEME.quiet };
             let description = if available {
                 binding.description.to_string()
             } else {
@@ -443,11 +479,7 @@ fn help_lines(groups: &[keys::BindingGroup], app: &App, stack_rows: bool) -> Vec
             };
             let key = Span::styled(
                 binding.keys,
-                Style::default().fg(if available {
-                    THEME.accent
-                } else {
-                    Color::DarkGray
-                }),
+                Style::default().fg(if available { THEME.accent } else { THEME.quiet }),
             );
             let description = Span::styled(description, Style::default().fg(tone));
             if stack_rows {
@@ -495,8 +527,14 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
 
     let panel = Block::bordered()
         .title(" Keyboard help ")
+        .title_style(
+            Style::default()
+                .fg(THEME.accent)
+                .add_modifier(Modifier::BOLD),
+        )
+        .style(pane_style())
         .title_alignment(Alignment::Center)
-        .border_style(Style::default().fg(THEME.accent));
+        .border_style(Style::default().fg(THEME.ruled));
     let inner = panel.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(panel, area);
@@ -539,10 +577,7 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
         Style::default().fg(THEME.accent),
     )];
     if overflow {
-        controls.push(Line::styled(
-            "↑/↓ scroll",
-            Style::default().fg(Color::DarkGray),
-        ));
+        controls.push(Line::styled("↑/↓ scroll", Style::default().fg(THEME.quiet)));
     }
     frame.render_widget(
         Paragraph::new(controls).alignment(Alignment::Center),
@@ -550,109 +585,431 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
     );
 }
 
-pub fn draw(frame: &mut Frame, app: &mut App) {
-    let areas = Layout::vertical([
-        Constraint::Length(2),
-        Constraint::Length(3),
-        Constraint::Percentage(42),
-        Constraint::Min(6),
-        Constraint::Length(2),
+/// What a pane is filled with, if the terminal has backgrounds.
+fn pane_style() -> Style {
+    THEME
+        .panel
+        .map_or_else(Style::default, |color| Style::default().bg(color))
+}
+
+fn quiet() -> Style {
+    Style::default().fg(THEME.quiet)
+}
+
+fn heading_style() -> Style {
+    Style::default()
+        .fg(THEME.secondary)
+        .add_modifier(Modifier::BOLD)
+}
+
+fn plural(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// The row between two parts of the screen, drawn as a line where there are no backgrounds.
+fn draw_between(frame: &mut Frame, area: Rect) {
+    if THEME.panel.is_none() {
+        frame.render_widget(
+            Paragraph::new("─".repeat(area.width.into())).style(Style::default().fg(THEME.ruled)),
+            area,
+        );
+    }
+}
+
+/// What stands between two panes: nothing where their backgrounds differ, else a line.
+fn draw_gap(frame: &mut Frame, area: Rect) {
+    if THEME.panel.is_none() {
+        for y in area.top()..area.bottom() {
+            frame
+                .buffer_mut()
+                .set_string(area.x, y, "│", Style::default().fg(THEME.ruled));
+        }
+    }
+}
+
+fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
+    let repositories = app.visible().len();
+    let name = vec![
+        Span::styled(" ◈", Style::default().fg(THEME.accent)),
+        Span::styled(" phrourion", Style::default().add_modifier(Modifier::BOLD)),
+        Span::styled(format!(" v{}", env!("CARGO_PKG_VERSION")), quiet()),
+    ];
+    let status = vec![
+        Span::styled(
+            clean(app.active_workspace.as_deref().unwrap_or("All")),
+            Style::default().fg(THEME.secondary),
+        ),
+        Span::styled(" · ", quiet()),
+        Span::raw(plural(repositories, "repository", "repositories")),
+    ];
+    let mut field = vec![Span::styled(" ▸ ", Style::default().fg(THEME.accent))];
+    let typing = matches!(app.mode, Mode::Filter);
+    if app.filter.is_empty() && !typing {
+        field.push(Span::styled("/ to filter", quiet()));
+    } else {
+        field.push(Span::raw(clean(&app.filter)));
+    }
+    if typing {
+        field.push(Span::styled("█", Style::default().fg(THEME.accent)));
+    }
+    if area.height >= 2 {
+        let mut top = name;
+        top.push(Span::styled(" · ", quiet()));
+        top.extend(status);
+        frame.render_widget(
+            Paragraph::new(vec![Line::from(top), Line::from(field)]),
+            area,
+        );
+        return;
+    }
+    let mut left = name;
+    left.push(Span::raw("  "));
+    left.extend(field);
+    let mut status = Line::from(status);
+    status.push_span(" ");
+    let columns = Layout::horizontal([
+        Constraint::Fill(1),
+        Constraint::Length(status.width() as u16),
     ])
-    .split(frame.area());
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
+    .split(area);
+    frame.render_widget(Paragraph::new(Line::from(left)), columns[0]);
+    frame.render_widget(Paragraph::new(status), columns[1]);
+}
+
+/// Repositories per state of health, in the order the bar shows them.
+fn health_counts(app: &App) -> [(usize, Color, &'static str); 4] {
+    let count = |wanted: &[Health]| {
+        app.rows
+            .iter()
+            .filter(|row| wanted.contains(&health(row)))
+            .count()
+    };
+    [
+        (count(&[Health::Calm]), THEME.accent, "calm"),
+        (
+            count(&[Health::Dirty, Health::Behind]),
+            THEME.warning,
+            "pending",
+        ),
+        (count(&[Health::Error]), THEME.error, "error"),
+        (count(&[Health::Loading]), THEME.quiet, "loading"),
+    ]
+}
+
+pub(super) fn health_bar(app: &App, width: usize) -> Line<'static> {
+    let counts = health_counts(app);
+    shares(&counts.map(|(count, ..)| count), width)
+        .into_iter()
+        .zip(counts)
+        .filter(|(width, _)| *width > 0)
+        .map(|(width, (_, color, _))| {
             Span::styled(
-                " ◈ phrourion",
+                "━".repeat(width),
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            )
+        })
+        .collect()
+}
+
+fn health_names(app: &App) -> Line<'static> {
+    let mut line = Line::default();
+    for (count, color, name) in health_counts(app) {
+        if count > 0 {
+            if !line.spans.is_empty() {
+                line.push_span("  ");
+            }
+            line.push_span(Span::styled(
+                format!("{count} {name}"),
+                Style::default().fg(color),
+            ));
+        }
+    }
+    line
+}
+
+/// A count that is only colored when there is something to do about it.
+fn figure(count: usize, text: String, color: Color) -> Span<'static> {
+    Span::styled(
+        text,
+        Style::default().fg(if count > 0 { color } else { THEME.quiet }),
+    )
+}
+
+fn next_action(app: &App) -> Span<'static> {
+    let (_, _, failures, _, _, actionable, action) = triage(app);
+    Span::styled(
+        action,
+        Style::default()
+            .fg(if failures > 0 {
+                THEME.error
+            } else if actionable > 0 {
+                THEME.warning
+            } else {
+                THEME.accent
+            })
+            .add_modifier(Modifier::BOLD),
+    )
+}
+
+/// The figures above the list: as many tiles as the width carries.
+fn draw_figure_band(frame: &mut Frame, app: &App, area: Rect, layout: &DashboardLayout) {
+    let (dirty, behind, failures, prs, releases, ..) = triage(app);
+    let bold = |text: String| Line::styled(text, Style::default().add_modifier(Modifier::BOLD));
+    let running = app
+        .rows
+        .iter()
+        .filter(|row| ci_label(&row.remote) == "running")
+        .count();
+    let checkouts = (
+        THEME.secondary,
+        "CHECKOUTS",
+        vec![
+            bold(app.rows.len().to_string()),
+            Line::styled(
+                plural(app.workspaces.len(), "workspace", "workspaces"),
+                quiet(),
+            ),
+        ],
+    );
+    let checks = (
+        if failures > 0 {
+            THEME.error
+        } else {
+            THEME.accent
+        },
+        "CHECKS",
+        vec![
+            bold(format!("{failures} failing")),
+            Line::styled(format!("{running} running"), quiet()),
+        ],
+    );
+    let mut tiles = vec![
+        (THEME.accent, "HEALTH", Vec::new()),
+        (
+            THEME.warning,
+            "LOCAL WORK",
+            vec![
+                bold(format!("{dirty} dirty")),
+                Line::from(figure(behind, format!("{behind} behind"), THEME.warning)),
+            ],
+        ),
+        (
+            THEME.secondary,
+            "REVIEW",
+            vec![
+                bold(plural(prs, "PR", "PRs")),
+                Line::from(figure(
+                    releases,
+                    plural(releases, "release", "releases"),
+                    THEME.warning,
+                )),
+            ],
+        ),
+    ];
+    if area.width >= 140 {
+        tiles.push(checks);
+    }
+    if area.width >= 190 {
+        tiles.insert(0, checkouts);
+    }
+    tiles.push((THEME.accent, "NEXT", vec![Line::from(next_action(app))]));
+
+    let shown = tiles.len() as u16;
+    let width = (area.width.saturating_sub(2 + (shown - 1) * layout.gap)) / shown;
+    let indent = if layout.roomy { 3 } else { 2 };
+    for (at, (color, label, mut body)) in (0u16..).zip(tiles) {
+        let x = area.x + 1 + at * (width + layout.gap);
+        let wide = if at == shown - 1 {
+            area.right().saturating_sub(x + 1)
+        } else {
+            width
+        };
+        let tile = Rect::new(x, area.y, wide, area.height);
+        frame.render_widget(Block::new().style(pane_style()), tile);
+        let inner = Rect::new(
+            x + indent,
+            tile.y + 1,
+            wide.saturating_sub(indent + 1),
+            tile.height.saturating_sub(2),
+        );
+        if label == "HEALTH" {
+            body = vec![health_bar(app, inner.width.into()), health_names(app)];
+        }
+        for y in tile.top()..tile.bottom() {
+            frame
+                .buffer_mut()
+                .set_string(x, y, "▎", Style::default().fg(color));
+        }
+        let rows = Layout::vertical([Constraint::Fill(1), Constraint::Length(2)]).split(inner);
+        frame.render_widget(Paragraph::new(Line::styled(label, quiet())), rows[0]);
+        frame.render_widget(Paragraph::new(body).wrap(Wrap { trim: true }), rows[1]);
+    }
+}
+
+/// The same figures on one line, the least telling ones last because they are cut first.
+fn draw_figure_line(frame: &mut Frame, app: &App, area: Rect) {
+    let (dirty, behind, failures, prs, releases, ..) = triage(app);
+    let mut line = Line::from(vec![Span::styled(" NEXT ", quiet()), next_action(app)]);
+    for span in [
+        figure(failures, format!("{failures} failing"), THEME.error),
+        figure(dirty, format!("{dirty} dirty"), THEME.warning),
+        figure(behind, format!("{behind} behind"), THEME.warning),
+        figure(prs, plural(prs, "PR", "PRs"), THEME.secondary),
+        figure(
+            releases,
+            plural(releases, "release", "releases"),
+            THEME.warning,
+        ),
+    ] {
+        line.push_span("  ");
+        line.push_span(span);
+    }
+    line.push_span("  ");
+    line.extend(health_bar(app, 16));
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+/// Workspaces with the number of checkouts choosing them lists, and which one is
+/// marked: the active one, or the one the picker points at.
+fn workspace_counts(app: &App) -> (Vec<(String, usize)>, usize) {
+    let counts = app
+        .workspace_options()
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let count = app
+                .rows
+                .iter()
+                .filter(|row| {
+                    index == 0
+                        || row
+                            .repo
+                            .workspaces
+                            .iter()
+                            .any(|membership| membership.eq_ignore_ascii_case(&name))
+                })
+                .count();
+            (clean(&name), count)
+        })
+        .collect();
+    let selected = match app.mode {
+        Mode::Workspace(index) => index,
+        _ => app.active_workspace_index(),
+    };
+    (counts, selected)
+}
+
+fn draw_sidebar(frame: &mut Frame, app: &App, area: Rect, roomy: bool) {
+    let (workspaces, selected) = workspace_counts(app);
+    frame.render_widget(Block::new().style(pane_style()), area);
+    let (pad, blank, end) = if roomy { (1, 3, 2) } else { (0, 2, 1) };
+    let inner = Rect::new(
+        area.x,
+        area.y + pad,
+        area.width,
+        area.height.saturating_sub(2 * pad),
+    );
+    let digits = workspaces
+        .iter()
+        .map(|(_, count)| count.to_string().len())
+        .max()
+        .unwrap_or(1);
+    let room = usize::from(area.width).saturating_sub(blank + end + 1 + digits);
+    let mut lines = vec![Line::styled(
+        format!("{}WORKSPACES", " ".repeat(blank)),
+        heading_style(),
+    )];
+    lines.extend((0..pad).map(|_| Line::default()));
+    let visible = usize::from(inner.height).saturating_sub(lines.len()).max(1);
+    let start = selected
+        .saturating_sub(visible / 2)
+        .min(workspaces.len().saturating_sub(visible));
+    for (index, (name, count)) in workspaces.iter().enumerate().skip(start).take(visible) {
+        let active = index == selected;
+        let mark = if active { "▌" } else { " " };
+        let text = if active {
+            THEME.selected_text
+        } else if *count == 0 {
+            quiet()
+        } else {
+            Style::default()
+        };
+        lines.push(
+            Line::from(vec![
+                Span::styled(format!("{mark:<blank$}"), Style::default().fg(THEME.accent)),
+                Span::styled(fit(name, room), text),
+                Span::styled(
+                    format!(" {count:>digits$}{}", " ".repeat(end)),
+                    if active {
+                        Style::default().fg(THEME.accent)
+                    } else {
+                        quiet()
+                    },
+                ),
+            ])
+            .style(if active {
+                THEME.selection
+            } else {
                 Style::default()
+            }),
+        );
+    }
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// Pads or cuts to exactly this many columns.
+fn fit(text: &str, columns: usize) -> String {
+    let width = Span::raw(text).width();
+    if width <= columns {
+        return format!("{text}{}", " ".repeat(columns - width));
+    }
+    let mut cut = String::new();
+    for ch in text.chars() {
+        let next = format!("{cut}{ch}…");
+        if Span::raw(next.as_str()).width() > columns {
+            break;
+        }
+        cut.push(ch);
+    }
+    if columns > 0 {
+        cut.push('…');
+    }
+    let width = Span::raw(cut.as_str()).width();
+    format!("{cut}{}", " ".repeat(columns.saturating_sub(width)))
+}
+
+/// One line of entries around the selected one, marking what lies beyond either edge.
+fn strip(items: &[String], selected: usize, columns: usize) -> Line<'static> {
+    let items: Vec<_> = items.iter().map(|item| format!(" {item} ")).collect();
+    let widths: Vec<_> = items
+        .iter()
+        .map(|item| Span::raw(item.as_str()).width())
+        .collect();
+    let (from, to) = strip_window(&widths, selected, columns.saturating_sub(2));
+    let mut line = Line::from(Span::styled(if from > 0 { "‹" } else { "" }, quiet()));
+    for (index, item) in items[from..to].iter().enumerate() {
+        line.push_span(if from + index == selected {
+            Span::styled(
+                item.clone(),
+                THEME
+                    .selection
                     .fg(THEME.accent)
                     .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!(" v{}  ·  ", env!("CARGO_PKG_VERSION")),
-                Style::default().fg(Color::DarkGray),
-            ),
-            Span::styled(
-                app.active_workspace.as_deref().unwrap_or("All"),
-                Style::default().fg(THEME.secondary),
-            ),
-            Span::raw(format!(
-                "  ·  {} repositories  ·  filter: ",
-                app.visible().len()
-            )),
-            Span::styled(clean(&app.filter), Style::default().fg(THEME.accent)),
-        ])),
-        areas[0],
-    );
-    let (dirty, behind, failures, prs, releases, actionable, action) = triage(app);
-    let spinner = if app.action_busy {
-        format!("{} ", spinner_frame(animation_frame()))
-    } else {
-        String::new()
-    };
-    let watchline = app
-        .rows
-        .iter()
-        .map(health_glyph)
-        .collect::<Vec<_>>()
-        .join("");
-    let calm = app
-        .rows
-        .iter()
-        .filter(|row| health_glyph(row) == "●")
-        .count();
-    let action_color = if failures > 0 {
-        Color::Red
-    } else if actionable > 0 {
-        Color::Yellow
-    } else {
-        THEME.accent
-    };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                format!(" {spinner}{dirty} dirty  "),
-                Style::default().fg(Color::Yellow),
-            ),
-            Span::styled(
-                format!("{behind} behind  "),
-                Style::default().fg(THEME.secondary),
-            ),
-            Span::styled(format!("{prs} PRs  "), Style::default().fg(THEME.secondary)),
-            Span::styled(
-                format!("{releases} releases  "),
-                Style::default().fg(Color::Yellow),
-            ),
-            Span::styled(
-                format!("{failures} failing  "),
-                Style::default().fg(Color::Red),
-            ),
-            Span::styled(
-                format!("ACTION: {action}  "),
-                Style::default()
-                    .fg(action_color)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!("health {}  ", meter(calm, app.rows.len(), 8)),
-                Style::default().fg(THEME.accent),
-            ),
-            Span::styled(
-                format!("watch {watchline}"),
-                Style::default().fg(THEME.accent),
-            ),
-        ]))
-        .block(
-            Block::bordered()
-                .title(" Triage  /  WATCH ")
-                .title_style(Style::default().fg(THEME.accent))
-                .border_style(Style::default().fg(Color::DarkGray)),
-        ),
-        areas[1],
-    );
-    let visible = app.visible();
-    let narrow = frame.area().width < 110;
+            )
+        } else {
+            Span::raw(item.clone())
+        });
+    }
+    if to < items.len() {
+        line.push_span(Span::styled("›", quiet()));
+    }
+    line
+}
+
+fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy: bool) {
+    let narrow = area.width < 110;
     struct RowText {
-        repo_label: String,
+        name: String,
         attention: String,
         attention_color: Color,
         branch: String,
@@ -667,8 +1024,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         rel_draft: String,
         rel_draft_color: Color,
         ci: String,
-        tone: Color,
         ci_color: Color,
+        glyph: &'static str,
+        tone: Color,
     }
     let row_texts: Vec<RowText> = visible
         .iter()
@@ -702,14 +1060,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             };
             let ci = ci_label(&r.remote);
             let ci_color = ci_color(&ci);
-            let rel_draft_color =
-                count_color_combined(&r.remote.proposals, &r.remote.drafts, Color::Yellow);
             let (attention_priority, attention) = r.attention();
-            let attention_color = attention_priority_color(attention_priority);
             RowText {
-                repo_label: format!("{} {}", health_glyph(r), clean(&r.repo.name)),
+                name: clean(&r.repo.name),
                 attention,
-                attention_color,
+                attention_color: attention_priority_color(attention_priority),
                 branch,
                 local,
                 sync,
@@ -724,312 +1079,627 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
                     count(&r.remote.proposals),
                     count(&r.remote.drafts)
                 ),
-                rel_draft_color,
+                rel_draft_color: count_color_combined(
+                    &r.remote.proposals,
+                    &r.remote.drafts,
+                    THEME.warning,
+                ),
                 ci,
-                tone: status_color(r),
                 ci_color,
+                glyph: health_glyph(r),
+                tone: status_color(r),
             }
         })
         .collect();
     let column_width = |header: &str, get: fn(&RowText) -> &str| -> u16 {
         row_texts
             .iter()
-            .map(|r| get(r).chars().count())
+            .map(|r| Span::raw(get(r)).width())
             .max()
             .unwrap_or(0)
-            .max(header.chars().count()) as u16
+            .max(header.len()) as u16
     };
-    let local_w = column_width("Local", |r| &r.local);
-    let attention_w = column_width("Attention", |r| &r.attention);
-    let sync_w = column_width("Sync*", |r| &r.sync);
-    let prs_w = column_width("PRs", |r| &r.prs);
-    let review_w = column_width("Review", |r| &r.review);
-    let issues_w = column_width("Issues", |r| &r.issues);
-    let rel_draft_w = column_width("Rel / Draft", |r| &r.rel_draft);
-    let ci_w = column_width("CI", |r| &r.ci);
-    let right = |s: String, style: Style| {
-        Cell::from(Line::from(s).alignment(Alignment::Right).style(style))
+    let left = |s: &'static str| Cell::from(s);
+    let right_heading = |s: &'static str| Cell::from(Line::from(s).alignment(Alignment::Right));
+    // Every column but the first two, which take what these leave.
+    let mut headings = Vec::new();
+    let mut fixed = Vec::new();
+    for (name, get, wide_only) in [
+        ("LOCAL", (|r| &r.local) as fn(&RowText) -> &str, true),
+        ("SYNC*", |r| &r.sync, false),
+        ("PRS", |r| &r.prs, true),
+        ("REVIEW", |r| &r.review, true),
+        ("ISSUES", |r| &r.issues, true),
+        ("REL / DRAFT", |r| &r.rel_draft, true),
+        ("CI", |r| &r.ci, true),
+    ] {
+        if !narrow || !wide_only {
+            headings.push(right_heading(name));
+            fixed.push(column_width(name, get));
+        }
+    }
+    let attention_width = column_width("ATTENTION", |r| &r.attention);
+    let spacing = if area.width >= 125 || (narrow && area.width >= 60) {
+        2
+    } else {
+        1
     };
+    let mut names = vec![left("  REPOSITORY"), left("ATTENTION")];
+    let mut widths = vec![Constraint::Fill(1), Constraint::Length(attention_width)];
+    if !narrow {
+        // The name is whole before the branch gets anything beyond a readable minimum.
+        let taken = 2 + 1 + attention_width + fixed.iter().sum::<u16>() + 9 * spacing;
+        let wanted = column_width("REPOSITORY", |r| &r.name).saturating_add(2);
+        let most = area.width.saturating_sub(taken + 8).max(12);
+        widths[0] = Constraint::Length(wanted.min(most).min(40));
+        names.push(left("BRANCH"));
+        widths.push(Constraint::Fill(1));
+    }
+    names.extend(headings);
+    widths.extend(fixed.into_iter().map(Constraint::Length));
+
     let rows = row_texts.into_iter().enumerate().map(|(index, r)| {
-        let mut cells = vec![
-            Cell::from(r.repo_label).style(if index == app.selected {
-                THEME.selected_text
+        let selected = index == app.selected;
+        let tone = |color: Color| {
+            Style::default().fg(if selected && color == THEME.quiet {
+                THEME.quiet_selected
             } else {
-                Style::default().fg(r.tone)
-            }),
-            Cell::from(r.attention).style(Style::default().fg(r.attention_color)),
+                color
+            })
+        };
+        let right = |s: String, color: Color| {
+            Cell::from(Line::from(s).alignment(Alignment::Right).style(tone(color)))
+        };
+        let name_style = if selected {
+            THEME.selected_text
+        } else {
+            Style::default()
+        };
+        let mut cells = vec![
+            Cell::from(Line::from(vec![
+                Span::styled(format!("{} ", r.glyph), tone(r.tone)),
+                Span::styled(r.name, name_style),
+            ])),
+            Cell::from(r.attention).style(tone(r.attention_color)),
         ];
+        // A calm row has nothing to say, so its state stays in the background.
+        let state = if r.tone == THEME.accent {
+            THEME.quiet
+        } else {
+            r.tone
+        };
+        if !narrow {
+            cells.push(Cell::from(r.branch).style(tone(THEME.secondary)));
+            cells.push(right(r.local, state));
+        }
+        cells.push(right(r.sync, state));
         if !narrow {
             cells.extend([
-                Cell::from(r.branch).style(Style::default().fg(THEME.secondary)),
-                right(r.local, Style::default().fg(r.tone)),
+                right(r.prs, r.prs_color),
+                right(r.review, r.review_color),
+                right(r.issues, r.issues_color),
+                right(r.rel_draft, r.rel_draft_color),
+                right(r.ci, r.ci_color),
             ]);
         }
-        cells.push(right(r.sync, Style::default().fg(r.tone)));
-        if !narrow {
-            cells.extend([
-                right(r.prs, Style::default().fg(r.prs_color)),
-                right(r.review, Style::default().fg(r.review_color)),
-                right(r.issues, Style::default().fg(r.issues_color)),
-                right(r.rel_draft, Style::default().fg(r.rel_draft_color)),
-                right(r.ci, Style::default().fg(r.ci_color)),
-            ]);
+        let row = Row::new(cells);
+        match THEME.zebra {
+            Some(color) if index % 2 == 1 => row.style(Style::default().bg(color)),
+            _ => row,
         }
-        Row::new(cells)
     });
-    let heading = |s: &'static str| Cell::from(Line::from(s).alignment(Alignment::Right));
-    let mut headings = vec![Cell::from("Repository"), Cell::from("Attention")];
-    let mut widths = vec![Constraint::Fill(5), Constraint::Length(attention_w)];
-    if !narrow {
-        headings.extend([Cell::from("Branch"), heading("Local")]);
-        widths.extend([Constraint::Fill(8), Constraint::Length(local_w)]);
-    }
-    headings.push(heading("Sync*"));
-    widths.push(Constraint::Length(sync_w));
-    if !narrow {
-        headings.extend([
-            heading("PRs"),
-            heading("Review"),
-            heading("Issues"),
-            heading("Rel / Draft"),
-            heading("CI"),
-        ]);
-        widths.extend([
-            Constraint::Length(prs_w),
-            Constraint::Length(review_w),
-            Constraint::Length(issues_w),
-            Constraint::Length(rel_draft_w),
-            Constraint::Length(ci_w),
-        ]);
-    }
-    let table = Table::new(rows, widths)
-        .header(Row::new(headings).style(Style::default().fg(THEME.secondary)))
-        .block(
-            Block::bordered()
-                .title(" Checkouts / attention first ")
-                .title_style(Style::default().fg(THEME.accent))
-                .border_style(Style::default().fg(Color::DarkGray)),
-        )
-        .row_highlight_style(THEME.selection)
-        .highlight_symbol(Span::styled("▌› ", Style::default().fg(THEME.accent)));
-    frame.render_stateful_widget(
-        table,
-        areas[2],
-        &mut TableState::default().with_selected(Some(app.selected)),
+    let pad = u16::from(roomy);
+    let table_area = Rect::new(
+        area.x,
+        area.y + pad.min(area.height),
+        area.width,
+        area.height.saturating_sub(pad),
     );
-    let mut details = String::new();
-    if let Some(i) = app.current() {
-        let row = &app.rows[i];
-        details.push_str(&format!(
-            "Folder: {}\nRemote: {} ({}/{})\n",
-            clean(&row.repo.path.display().to_string()),
-            clean(&row.repo.remote),
-            clean(&row.repo.identity.host),
-            clean(&row.repo.identity.project)
-        ));
-        details.push_str(&format!(
-            "Workspaces: {}\n",
+    // One column stays free, so nothing touches the edge of the pane.
+    let inside = Rect::new(
+        table_area.x,
+        table_area.y,
+        table_area.width.saturating_sub(1),
+        table_area.height,
+    );
+    let table = Table::new(rows, widths)
+        .header(Row::new(names).style(heading_style()).bottom_margin(pad))
+        .column_spacing(spacing)
+        .row_highlight_style(THEME.selection)
+        .highlight_spacing(HighlightSpacing::Always)
+        .highlight_symbol(Span::styled("▌ ", Style::default().fg(THEME.accent)));
+    let mut state = TableState::default().with_selected(Some(app.selected));
+    frame.render_stateful_widget(table, inside, &mut state);
+
+    let first = table_area.y + 1 + pad;
+    let shown = usize::from(table_area.bottom().saturating_sub(first));
+    let (from, to) = scroll_thumb(state.offset(), shown, visible.len());
+    for row in 0..shown.min(visible.len()) {
+        let y = first + row as u16;
+        // Carry the background of the row over the free column.
+        if inside.width > 0 && table_area.width > inside.width {
+            let background = frame.buffer_mut()[(inside.right() - 1, y)].bg;
+            frame.buffer_mut()[(inside.right(), y)].set_bg(background);
+        }
+        if (from..to).contains(&row) && state.offset() + row != app.selected {
+            frame.buffer_mut().set_string(table_area.x, y, "┃", quiet());
+        }
+    }
+}
+
+fn fact(label: &str, value: impl Into<String>) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!("{label}: "), quiet()),
+        Span::raw(value.into()),
+    ])
+}
+
+fn repository_facts(row: &RowState) -> Vec<Line<'static>> {
+    let default_branch = &row.remote.default_branch;
+    let placeholder = match cell_state(default_branch) {
+        CellState::Error => "!",
+        _ => "…",
+    };
+    let mut branch = fact(
+        "Default branch",
+        clean(default_branch.data.as_deref().unwrap_or(placeholder)),
+    );
+    branch.push_span(Span::styled(
+        format!("  {}", default_branch.label()),
+        quiet(),
+    ));
+    vec![
+        fact("Folder", clean(&row.repo.path.display().to_string())),
+        fact("Remote", clean(&row.repo.remote)),
+        fact(
+            "Project",
+            format!(
+                "{}/{}",
+                clean(&row.repo.identity.host),
+                clean(&row.repo.identity.project)
+            ),
+        ),
+        branch,
+        fact(
+            "Workspaces",
             if row.repo.workspaces.is_empty() {
                 "-".into()
             } else {
-                row.repo.workspaces.join(", ")
-            }
-        ));
-        details.push_str(&format!(
-            "*Sync uses Git tracking refs. Last fetch: {}\n",
+                clean(&row.repo.workspaces.join(", "))
+            },
+        ),
+        fact(
+            "Last fetch",
             row.fetched
                 .map(|t| format!("{}s ago", t.elapsed().as_secs()))
-                .unwrap_or_else(|| "not fetched this session".into())
-        ));
-        match app.tab {
-            0 => {
-                if let Some(s) = &row.local.data {
-                    details.push_str(&format!(
-                        "HEAD: {}\nUpstream: {} | operation in progress: {}\n",
-                        s.head,
-                        clean(&s.upstream),
-                        s.operation
-                    ));
-                    for change in &s.changes {
-                        details.push_str(&format!("{}\n", clean(change)));
-                    }
-                }
-                if let Some(e) = &row.local.error {
-                    details.push_str(&format!("{}\n", clean(e)));
-                }
-                let default_branch_placeholder = match cell_state(&row.remote.default_branch) {
-                    CellState::Error => "!",
-                    _ => "…",
-                };
-                details.push_str(&format!(
-                    "Default branch: {} [{}]\n",
-                    clean(
-                        row.remote
-                            .default_branch
-                            .data
-                            .as_deref()
-                            .unwrap_or(default_branch_placeholder)
-                    ),
-                    row.remote.default_branch.label()
-                ));
-                details.push_str(&items("Default branch checks", &row.remote.ci));
+                .unwrap_or_else(|| "not fetched this session".into()),
+        ),
+        Line::styled("*Sync uses Git tracking refs.", quiet()),
+    ]
+}
+
+const TABS: [&str; 6] = [
+    "1 State",
+    "2 Branches",
+    "3 PRs",
+    "4 Issues",
+    "5 Releases",
+    "6 Actions",
+];
+
+fn tab_lines(app: &App, row: &RowState) -> Vec<Line<'static>> {
+    let error = |text: &str| Line::styled(clean(text), Style::default().fg(THEME.error));
+    let bullet = |text: &str, color: Color| {
+        Line::from(vec![
+            Span::styled("● ", Style::default().fg(color)),
+            Span::raw(clean(text)),
+        ])
+    };
+    let mut sections: Vec<Vec<Line<'static>>> = Vec::new();
+    match app.tab {
+        0 => {
+            let mut lines = Vec::new();
+            if let Some(s) = &row.local.data {
+                lines.push(fact("HEAD", clean(&s.head)));
+                lines.push(fact("Upstream", clean(&s.upstream)));
+                lines.push(fact("Operation in progress", s.operation.to_string()));
+                lines.extend(s.changes.iter().map(|c| bullet(c, THEME.warning)));
             }
-            1 => {
-                details.push_str("Local and cached remote-tracking branches\n");
-                if let Some(s) = &row.local.data {
-                    for b in &s.branches {
-                        details.push_str(&format!("{}\n", clean(b)));
-                    }
-                }
-                details.push_str(&items("Remote branches", &row.remote.branches));
-            }
-            2 => {
-                details.push_str(&items(
-                    "Open pull requests (open in browser for head checks)",
-                    &row.remote.prs,
-                ));
-                details.push_str(&items("Awaiting your review", &row.remote.review_requests));
-            }
-            3 => {
-                let label = if row.repo.issue_labels.is_empty() {
-                    "Open issues (configure issue_labels to filter)".to_string()
-                } else {
-                    format!(
-                        "Open issues (filtered by label: {})",
-                        row.repo.issue_labels.join(", ")
-                    )
-                };
-                details.push_str(&items(&label, &row.remote.issues));
-            }
-            4 => {
-                details.push_str(&items("Release proposals", &row.remote.proposals));
-                details.push_str(&items("Draft releases", &row.remote.drafts));
-                details.push_str(&items(
-                    "Publication workflows (configure release_workflows to enable)",
-                    &row.remote.publication,
-                ));
-                details.push_str(&items("Published releases", &row.remote.published));
-            }
-            _ => details.push_str(
-                &app.log
-                    .iter()
-                    .map(|s| s.lines().map(clean).collect::<Vec<_>>().join("\n"))
-                    .collect::<Vec<_>>()
-                    .join("\n\n"),
-            ),
+            lines.extend(row.local.error.as_deref().map(error));
+            sections.push(lines);
+            sections.push(section(
+                "Default branch checks",
+                &row.remote.ci,
+                check_color,
+            ));
         }
-    } else {
-        details.push_str(
-            "No repositories in this view. Press w to switch workspace, n to create one, a to add a checkout, or use phrourion discover PATH.",
-        );
+        1 => {
+            let mut lines = vec![Line::styled(
+                "Local and cached remote-tracking branches",
+                heading_style(),
+            )];
+            if let Some(s) = &row.local.data {
+                lines.extend(s.branches.iter().map(|b| bullet(b, THEME.secondary)));
+            }
+            sections.push(lines);
+            sections.push(items("Remote branches", &row.remote.branches));
+        }
+        2 => {
+            sections.push(items(
+                "Open pull requests (open in browser for head checks)",
+                &row.remote.prs,
+            ));
+            sections.push(items("Awaiting your review", &row.remote.review_requests));
+        }
+        3 => {
+            let label = if row.repo.issue_labels.is_empty() {
+                "Open issues (configure issue_labels to filter)".to_string()
+            } else {
+                format!(
+                    "Open issues (filtered by label: {})",
+                    clean(&row.repo.issue_labels.join(", "))
+                )
+            };
+            sections.push(items(&label, &row.remote.issues));
+        }
+        4 => {
+            sections.push(items("Release proposals", &row.remote.proposals));
+            sections.push(items("Draft releases", &row.remote.drafts));
+            sections.push(section(
+                "Publication workflows (configure release_workflows to enable)",
+                &row.remote.publication,
+                check_color,
+            ));
+            sections.push(items("Published releases", &row.remote.published));
+        }
+        _ if app.log.is_empty() => {
+            sections.push(vec![Line::styled("No actions this session", quiet())]);
+        }
+        _ => sections.extend(
+            app.log
+                .iter()
+                .map(|entry| entry.lines().map(|l| Line::from(clean(l))).collect()),
+        ),
     }
-    let title = [
-        "1 State",
-        "2 Branches",
-        "3 PRs",
-        "4 Issues",
-        "5 Releases",
-        "6 Actions",
-    ][app.tab];
+    join_sections(sections)
+}
+
+fn join_sections(sections: Vec<Vec<Line<'static>>>) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for section in sections.into_iter().filter(|section| !section.is_empty()) {
+        if !lines.is_empty() {
+            lines.push(Line::default());
+        }
+        lines.extend(section);
+    }
+    lines
+}
+
+/// Fills a card and returns the part of it that holds text.
+fn draw_card(frame: &mut Frame, area: Rect, roomy: bool) -> Rect {
+    frame.render_widget(Block::new().style(pane_style()), area);
+    let (x, y) = if roomy { (2, 1) } else { (1, 0) };
+    Rect::new(
+        area.x + x,
+        area.y + y,
+        area.width.saturating_sub(2 * x),
+        area.height.saturating_sub(2 * y),
+    )
+}
+
+fn draw_cards(frame: &mut Frame, app: &App, row: &RowState, area: Rect, layout: &DashboardLayout) {
+    let mut details_area = area;
+    let beside = layout.facts_width > 0;
+    if beside {
+        let columns = Layout::horizontal([
+            Constraint::Fill(1),
+            Constraint::Length(layout.gap),
+            Constraint::Length(layout.facts_width),
+        ])
+        .split(area);
+        details_area = columns[0];
+        draw_gap(frame, columns[1]);
+        let inner = draw_card(frame, columns[2], layout.roomy);
+        let mut lines = vec![Line::styled("REPOSITORY", heading_style()), Line::default()];
+        lines.extend(repository_facts(row));
+        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    }
+    let inner = draw_card(frame, details_area, layout.roomy);
+    let mut head = Vec::new();
+    if inner.height >= 8 {
+        let mut title = Line::from(Span::styled(
+            clean(&row.repo.name),
+            Style::default().add_modifier(Modifier::BOLD),
+        ));
+        if let Some(local) = &row.local.data {
+            title.push_span(Span::styled(" · ", quiet()));
+            title.push_span(Span::styled(
+                clean(&local.branch),
+                Style::default().fg(THEME.secondary),
+            ));
+        }
+        let (priority, reason) = row.attention();
+        if !reason.is_empty() {
+            title.push_span(Span::styled(" · ", quiet()));
+            title.push_span(Span::styled(
+                reason,
+                Style::default().fg(attention_priority_color(priority)),
+            ));
+        }
+        head.push(title);
+    }
+    head.push(strip(
+        &TABS.map(String::from),
+        app.tab.min(TABS.len() - 1),
+        inner.width.into(),
+    ));
+    if inner.height >= 6 {
+        head.push(Line::default());
+    }
+    let parts =
+        Layout::vertical([Constraint::Length(head.len() as u16), Constraint::Fill(1)]).split(inner);
+    frame.render_widget(Paragraph::new(head), parts[0]);
+    let mut lines = tab_lines(app, row);
+    if !beside {
+        lines = join_sections(vec![repository_facts(row), lines]);
+    }
     frame.render_widget(
-        Paragraph::new(details)
-            .block(
-                Block::bordered()
-                    .title(title)
-                    .title_style(Style::default().fg(THEME.accent))
-                    .border_style(Style::default().fg(Color::DarkGray)),
-            )
+        Paragraph::new(lines)
             .wrap(Wrap { trim: false })
             .scroll((app.scroll, 0)),
-        areas[3],
+        parts[1],
     );
-    let hint = match &app.mode {
-        Mode::Add(s) => format!(
-            "Add: PATH | REMOTE (Tab completes): {}  [Enter save / Esc cancel]",
-            clean(s)
+}
+
+fn draw_empty(frame: &mut Frame, app: &App, area: Rect) {
+    let mut lines = vec![
+        Line::default(),
+        Line::styled(
+            " No repositories in this view",
+            Style::default().add_modifier(Modifier::BOLD),
         ),
-        Mode::Filter => "Type filter, Enter done, Esc clear".into(),
-        Mode::Workspace(index) => format!(
-            "Workspace: {}  [{}]  [j/k select / Enter switch / Esc cancel]",
-            clean(&app.workspace_options()[*index]),
-            app.workspace_options()
-                .iter()
-                .enumerate()
-                .map(|(i, name)| {
-                    if i == *index {
-                        format!("[{}]", name)
-                    } else {
-                        name.clone()
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        ),
-        Mode::CreateWorkspace(s) => {
-            format!("Create workspace: {}  [Enter save / Esc cancel]", clean(s))
-        }
-        Mode::AddWorkspace(s) => format!(
-            "Add selected repo to workspace (blank = active): {}  [Enter save / Esc cancel]",
-            clean(s)
-        ),
-        Mode::RemoveWorkspace(s) => format!(
-            "Remove selected repo from workspace (blank = active): {}  [Enter save / Esc cancel]",
-            clean(s)
-        ),
-        Mode::Confirm(p) => format!(
-            "Pull {} [{}] {} -> {} ({} commits)? y / n",
-            clean(&p.repo.path.display().to_string()),
-            clean(&p.before.branch),
-            &p.before.head[..7.min(p.before.head.len())],
-            &p.target[..7.min(p.target.len())],
-            p.before.behind
-        ),
-        Mode::Checkout(s) => format!(
-            "Checkout PR number: {}  [Enter preview / Esc cancel]",
-            clean(s)
-        ),
-        Mode::ConfirmCheckout(p) => format!(
-            "Checkout PR #{} as {} in {}? y / n",
-            p.number,
-            clean(&p.branch),
-            clean(&p.repo.path.display().to_string())
-        ),
-        Mode::Remove(name) => format!("Remove {} from registry only? y / n", clean(name)),
-        Mode::Accounts(_) => "Accounts: Tab fields / Enter save / Esc close".into(),
-        Mode::Help { .. } => keys::help_close_hint(),
-        Mode::Normal if app.action_busy => format!(
-            "{} action running... monitoring remains available",
-            spinner_frame(animation_frame())
-        ),
-        Mode::Normal => keys::compact_footer_hint(),
-    };
-    let mut shortcuts = vec![Span::styled(
-        "aranea.dev  ·  ",
-        Style::default().fg(Color::DarkGray),
-    )];
-    if matches!(app.mode, Mode::Normal) && !app.action_busy {
-        for (index, shortcut) in hint.split(" · ").enumerate() {
-            if index > 0 {
-                shortcuts.push(Span::styled(" · ", Style::default().fg(THEME.secondary)));
-            }
-            let (key, label) = shortcut.split_at(shortcut.find(' ').unwrap_or(shortcut.len()));
-            shortcuts.push(Span::styled(key, Style::default().fg(THEME.accent)));
-            shortcuts.push(Span::raw(label));
-        }
-    } else {
-        shortcuts.push(Span::styled(hint, Style::default().fg(THEME.accent)));
+        Line::default(),
+    ];
+    let mut hints = vec![
+        ("w", "switch workspace"),
+        ("n", "create a workspace"),
+        ("a", "add a checkout"),
+    ];
+    if !app.filter.is_empty() {
+        hints.insert(0, ("/", "change the filter"));
     }
-    let mut footer = vec![Line::from(shortcuts)];
-    if matches!(app.mode, Mode::Normal if !app.action_busy)
-        && let Some(last) = app
+    for (key, label) in hints {
+        lines.push(Line::from(vec![
+            Span::styled(format!(" {key}"), Style::default().fg(THEME.accent)),
+            Span::styled(format!("  {label}"), quiet()),
+        ]));
+    }
+    lines.push(Line::default());
+    lines.push(Line::styled(
+        " Or run phrourion discover PATH to find checkouts.",
+        quiet(),
+    ));
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
+}
+
+/// What the footer says while something other than browsing goes on.
+fn prompt_line(app: &App) -> Option<Line<'static>> {
+    let accent = Style::default().fg(THEME.accent);
+    let warning = Style::default().fg(THEME.warning);
+    let (text, style) = match &app.mode {
+        Mode::Add(s) => (
+            format!(
+                "Add: PATH | REMOTE (Tab completes): {}  [Enter save / Esc cancel]",
+                clean(s)
+            ),
+            accent,
+        ),
+        Mode::Filter => ("Type filter, Enter done, Esc clear".into(), accent),
+        Mode::Workspace(index) => (
+            format!(
+                "Workspace: {}  [j/k select / Enter switch / Esc cancel]",
+                app.workspace_options()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| if i == *index {
+                        format!("[{}]", clean(name))
+                    } else {
+                        clean(name)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+            accent,
+        ),
+        Mode::CreateWorkspace(s) => (
+            format!("Create workspace: {}  [Enter save / Esc cancel]", clean(s)),
+            accent,
+        ),
+        Mode::AddWorkspace(s) => (
+            format!(
+                "Add selected repo to workspace (blank = active): {}  [Enter save / Esc cancel]",
+                clean(s)
+            ),
+            accent,
+        ),
+        Mode::RemoveWorkspace(s) => (
+            format!(
+                "Remove selected repo from workspace (blank = active): {}  [Enter save / Esc cancel]",
+                clean(s)
+            ),
+            accent,
+        ),
+        Mode::Confirm(p) => (
+            format!(
+                "Pull {} [{}] {} -> {} ({} commits)? y / n",
+                clean(&p.repo.path.display().to_string()),
+                clean(&p.before.branch),
+                &p.before.head[..7.min(p.before.head.len())],
+                &p.target[..7.min(p.target.len())],
+                p.before.behind
+            ),
+            warning,
+        ),
+        Mode::Checkout(s) => (
+            format!(
+                "Checkout PR number: {}  [Enter preview / Esc cancel]",
+                clean(s)
+            ),
+            accent,
+        ),
+        Mode::ConfirmCheckout(p) => (
+            format!(
+                "Checkout PR #{} as {} in {}? y / n",
+                p.number,
+                clean(&p.branch),
+                clean(&p.repo.path.display().to_string())
+            ),
+            warning,
+        ),
+        Mode::Remove(name) => (
+            format!("Remove {} from registry only? y / n", clean(name)),
+            warning,
+        ),
+        Mode::Accounts(_) => (
+            "Accounts: Tab fields / Enter save / Esc close".into(),
+            accent,
+        ),
+        Mode::Help { .. } => (keys::help_close_hint(), accent),
+        Mode::Normal if app.action_busy => (
+            format!(
+                "{} action running... monitoring remains available",
+                spinner_frame(animation_frame())
+            ),
+            accent,
+        ),
+        Mode::Normal => return None,
+    };
+    Some(Line::styled(format!(" {text}"), style))
+}
+
+fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
+    let prompt = prompt_line(app);
+    let last = match prompt {
+        Some(_) => String::new(),
+        None => app
             .log
             .last()
             .map(|s| clean(s.lines().next().unwrap_or("")))
-        && !last.is_empty()
-    {
-        footer.push(Line::styled(last, Style::default().fg(THEME.accent)));
+            .unwrap_or_default(),
+    };
+    let status = Line::styled(format!(" {last}"), quiet());
+    let hints = prompt.unwrap_or_else(|| {
+        let mut line = Line::from(" ");
+        for (index, shortcut) in keys::compact_footer_hint().split(" · ").enumerate() {
+            if index > 0 {
+                line.push_span("   ");
+            }
+            let (key, label) = shortcut.split_at(shortcut.find(' ').unwrap_or(shortcut.len()));
+            line.push_span(Span::styled(
+                key.to_string(),
+                Style::default().fg(THEME.accent),
+            ));
+            line.push_span(Span::styled(label.to_string(), quiet()));
+        }
+        line
+    });
+    let signature = Line::styled("aranea.dev ", quiet());
+    // The signature goes where it is not in the way: beside the hints, else beside the status.
+    let free = |line: &Line| usize::from(area.width) >= line.width() + 2 + signature.width();
+    let row = if free(&hints) {
+        Some(1)
+    } else if free(&status) {
+        Some(0)
+    } else {
+        None
+    };
+    frame.render_widget(Paragraph::new(vec![status, hints]), area);
+    if let Some(row) = row.filter(|row| *row < area.height) {
+        let width = signature.width() as u16;
+        frame.render_widget(
+            Paragraph::new(signature),
+            Rect::new(area.right() - width, area.y + row, width, 1),
+        );
     }
-    frame.render_widget(Paragraph::new(footer), areas[4]);
+}
+
+pub fn draw(frame: &mut Frame, app: &mut App) {
+    let screen = frame.area();
+    let visible = app.visible();
+    let workspace_columns = if app.workspaces.is_empty() {
+        0
+    } else {
+        workspace_counts(app)
+            .0
+            .iter()
+            .map(|(name, count)| Span::raw(name.as_str()).width() + count.to_string().len())
+            .max()
+            .unwrap_or(0)
+    };
+    let layout = dashboard_layout(screen.width, screen.height, workspace_columns);
+    let mut y = screen.y;
+    // Hands out the next rows from the top, never beyond the bottom of the screen.
+    let mut take = |rows: u16| {
+        let height = rows.min(screen.bottom() - y);
+        let area = Rect::new(screen.x, y, screen.width, height);
+        y += height;
+        area
+    };
+    draw_header(frame, app, take(layout.header_rows));
+    if layout.figures == Figures::Line {
+        draw_figure_line(frame, app, take(1));
+    }
+    if layout.workspaces == Workspaces::Strip {
+        let (workspaces, selected) = workspace_counts(app);
+        let items: Vec<_> = workspaces
+            .iter()
+            .map(|(name, count)| format!("{name} {count}"))
+            .collect();
+        let area = take(1);
+        frame.render_widget(
+            Paragraph::new(strip(&items, selected, area.width.into())),
+            area,
+        );
+    }
+    if screen.height >= 18 {
+        draw_between(frame, take(1));
+    }
+    if layout.figures == Figures::Band {
+        draw_figure_band(frame, app, take(band_rows(layout.roomy)), &layout);
+        draw_between(frame, take(1));
+    }
+    let body = take(layout.body_rows);
+    if layout.airy {
+        draw_between(frame, take(1));
+    }
+    draw_footer(frame, app, take(FOOTER_ROWS));
+
+    let mut main = Rect::new(
+        body.x + layout.margin,
+        body.y,
+        layout.main_width,
+        body.height,
+    );
+    if layout.workspaces == Workspaces::Sidebar {
+        let sidebar = Rect::new(main.x, body.y, layout.sidebar_width, body.height);
+        draw_sidebar(frame, app, sidebar, layout.roomy);
+        draw_gap(
+            frame,
+            Rect::new(sidebar.right(), body.y, layout.gap, body.height),
+        );
+        main.x = sidebar.right() + layout.gap;
+    }
+    if let Some(index) = app.current() {
+        let list = Rect::new(main.x, main.y, main.width, layout.list_rows);
+        draw_list(frame, app, &visible, list, layout.roomy);
+        if layout.card_rows > 0 {
+            draw_between(frame, Rect::new(main.x, list.bottom(), main.width, 1));
+            let cards = Rect::new(main.x, list.bottom() + 1, main.width, layout.card_rows);
+            draw_cards(frame, app, &app.rows[index], cards, &layout);
+        }
+    } else {
+        draw_empty(frame, app, main);
+    }
     draw_help_modal(frame, app);
     draw_accounts_modal(frame, app);
 }

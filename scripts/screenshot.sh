@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export COLORTERM=truecolor
+export TERM=xterm-256color COLORTERM=truecolor
 
 config=${1-}
 mode=${3-dashboard}
@@ -48,7 +48,7 @@ for ((frame = 0; frame < frame_count; frame++)); do
   png="$temporary/frame-$frame.png"
   cargo run --quiet --bin phro-screenshot -- \
     --fixture "$mode" --frame "$frame" "$svg" >/dev/null
-  rsvg-convert "$svg" -o "$png"
+  rsvg-convert -w 1920 "$svg" -o "$png"
 done
 
 package_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)

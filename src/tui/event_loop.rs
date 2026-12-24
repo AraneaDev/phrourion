@@ -1,5 +1,4 @@
 use super::{
-    animation::exit_screen,
     app::{App, AttentionPriority, AuthField, Mode, PendingPreview, RowState},
     cache::save_cache,
     draw::draw,
@@ -464,7 +463,6 @@ pub(super) async fn event_loop(
                 continue;
             }
             if is_quit_hotkey(&key) {
-                exit_screen(terminal).await?;
                 break;
             }
             match dispatch_for(key, key_context(&app.mode)) {
@@ -774,7 +772,6 @@ pub(super) async fn event_loop(
                 Mode::Help { .. } => {}
                 Mode::Normal => match key.code {
                     KeyCode::Char('q') => {
-                        exit_screen(terminal).await?;
                         break;
                     }
                     KeyCode::Down | KeyCode::Char('j') => {

@@ -10,7 +10,7 @@
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/phrourion?label=release)](https://github.com/AraneaDev/phrourion/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/phrourion/ci.yml?label=CI)](https://github.com/AraneaDev/phrourion/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-232%20passing-2b8a3e)](tests/)
+[![Tests](https://img.shields.io/badge/tests-227%20passing-2b8a3e)](tests/)
 [![License](https://img.shields.io/github/license/AraneaDev/phrourion?label=license&color=yellow)](./LICENSE)
 [![Language](https://img.shields.io/github/languages/top/AraneaDev/phrourion)](https://github.com/AraneaDev/phrourion)
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/phrourion?label=last%20commit)](https://github.com/AraneaDev/phrourion/commits/main)
@@ -22,18 +22,18 @@
 
 Phrourion puts local changes, branch position, pull requests and checks in one terminal. A failed check moves a checkout to the top of the list.
 
-![Three repositories ordered by attention needed](docs/screenshots/dashboard.gif)
+![Sixteen repositories ordered by attention needed, with a failed check at the top](docs/screenshots/dashboard.gif)
 
 ## Install
 
-[Download 1.0.0](https://github.com/AraneaDev/phrourion/releases/tag/v1.0.0) for Linux, macOS or Windows. This stable release supersedes RC.1 following a dependency audit. Replace both RC.1 executables before using the dashboard.
+[Download 1.1.0](https://github.com/AraneaDev/phrourion/releases/tag/v1.1.0) for Linux, macOS or Windows. To update, replace both executables. Your list of repositories stays as it is.
 
 Install Git, [verify the checksum](docs/install.md#verify-the-download) and extract the archive. Put both `phro` and `phrourion` on your `PATH`. Both names run the same program.
 
 To build from source with Rust 1.88 or newer, run
 
 ```sh
-cargo install --git https://github.com/AraneaDev/phrourion --tag v1.0.0 --locked --bin phro --bin phrourion
+cargo install --git https://github.com/AraneaDev/phrourion --tag v1.1.0 --locked --bin phro --bin phrourion
 ```
 
 ## Review your repositories

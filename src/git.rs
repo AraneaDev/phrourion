@@ -142,7 +142,19 @@ async fn identity(repo: &Repo) -> Result<()> {
     Ok(())
 }
 
-async fn lock(repo: &Repo) -> Result<File> {
+/// Holds the repository for one action. Dropping it unlocks explicitly: a process being
+/// spawned elsewhere can hold an inherited copy of the handle for a moment, and closing
+/// ours alone would leave the repository locked until that copy is gone too.
+#[derive(Debug)]
+struct RepoLock(File);
+
+impl Drop for RepoLock {
+    fn drop(&mut self) {
+        let _ = FileExt::unlock(&self.0);
+    }
+}
+
+async fn lock(repo: &Repo) -> Result<RepoLock> {
     let common = run(&repo.path, &["rev-parse", "--git-common-dir"]).await?;
     let file = OpenOptions::new()
         .create(true)
@@ -152,7 +164,7 @@ async fn lock(repo: &Repo) -> Result<File> {
         .open(repo.path.join(common).join("phrourion.lock"))?;
     file.try_lock_exclusive()
         .context("Another Phrourion action is using this repository")?;
-    Ok(file)
+    Ok(RepoLock(file))
 }
 
 pub async fn fetch(repo: &Repo) -> Result<()> {
@@ -384,6 +396,35 @@ pub async fn apply(preview: &PullPreview) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_released_lock_does_not_wait_for_inherited_copies_of_its_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        run(dir.path(), &["init"]).await.unwrap();
+        let repo = Repo {
+            id: "demo".into(),
+            name: "demo".into(),
+            path: dir.path().into(),
+            remote: "origin".into(),
+            identity: crate::model::Remote {
+                kind: crate::model::ProviderKind::Local,
+                host: String::new(),
+                project: "demo".into(),
+            },
+            enabled: true,
+            release_workflows: Vec::new(),
+            release_labels: Vec::new(),
+            issue_labels: Vec::new(),
+            workspaces: Vec::new(),
+        };
+        let held = lock(&repo).await.unwrap();
+        assert!(lock(&repo).await.is_err(), "one action at a time");
+
+        // What a child process has between being forked and running its program.
+        let _inherited = held.0.try_clone().unwrap();
+        drop(held);
+        lock(&repo).await.unwrap();
+    }
 
     #[test]
     fn dirty_is_true_when_any_single_field_is_nonzero() {

@@ -27,6 +27,24 @@ between automatic API refreshes. Press `r` for the selected repository or
 `R` for all visible repositories to refresh sooner. Pagination, retries and
 manual refreshes can increase request usage.
 
+## How it is arranged
+
+From top to bottom:
+
+- **Header:** the filter, the active workspace and the number of repositories in it.
+- **Figures:** health, local work, open reviews, checks and the next thing to do,
+  counted over every registered repository. Windows narrower than 112 columns or
+  shorter than 32 rows get them on one line.
+- **Workspaces:** each workspace with its number of checkouts, in a sidebar from
+  150 columns and on one line below that. Without workspaces it stays away.
+- **Repositories:** ordered by attention needed. A mark at the left edge shows the
+  selected row, and a thin bar shows the position in a longer list.
+- **Details:** the selected repository in six tabs, with its folder, remote and
+  default branch beside them when there is room.
+
+Colors follow the terminal. Without 256 colors or true color, lines separate the
+panes instead of backgrounds.
+
 ## How it works
 
 Local observations use Git commands in the registered checkout. Remote

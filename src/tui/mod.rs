@@ -1,9 +1,9 @@
-mod animation;
 mod app;
 mod cache;
 mod draw;
 mod event_loop;
 mod keys;
+mod layout;
 mod path_input;
 mod theme;
 
@@ -17,11 +17,7 @@ use std::path::PathBuf;
 pub async fn run(config: PathBuf) -> Result<()> {
     let mut app = App::with_registry(registry::load(&config)?);
     let mut terminal = ratatui::init();
-    let result = async {
-        animation::startup_screen(&mut terminal).await?;
-        event_loop::event_loop(&mut terminal, &mut app, &config).await
-    }
-    .await;
+    let result = event_loop::event_loop(&mut terminal, &mut app, &config).await;
     ratatui::restore();
     result
 }
@@ -30,16 +26,12 @@ pub async fn run(config: PathBuf) -> Result<()> {
 mod tests {
     use super::*;
     use super::{
-        animation::{
-            EXIT_FRAMES, SCENE_HEIGHT, SCENE_WIDTH, STARTUP_DURATION_MS, STARTUP_FRAMES,
-            draw_animation, exit_scene, exit_skips, startup_scene, startup_skips,
-        },
         app::{AttentionPriority, known_count},
         cache::CACHE_PLACEHOLDER,
         draw::{
             CellState, action_message, animation_frame, attention_priority_color, cell_state,
-            ci_color, ci_label, count, count_color, count_color_combined, health_glyph, items,
-            meter, spinner_frame, state_color, status_color, triage, worse_state,
+            ci_color, ci_label, count, count_color, count_color_combined, health_bar, health_glyph,
+            items, spinner_frame, state_color, status_color, triage, worse_state,
         },
         event_loop::{
             Dispatch, HelpAction, KeyContext, Message, TabDirection, accepts_confirmation,
@@ -544,7 +536,7 @@ mod tests {
             terminal.draw(|f| draw(f, &mut app)).unwrap();
             let buffer = terminal.backend().buffer();
             let text: String = buffer.content.iter().map(|c| c.symbol()).collect();
-            assert!(text.contains("Attention"));
+            assert!(text.contains("ATTENTION"));
             assert!(text.contains("CI failed"));
             assert!(!text.contains("3 unpushed"));
         }
@@ -636,28 +628,31 @@ mod tests {
         assert_eq!(state_color(CellState::Data, Color::Magenta), Color::Magenta);
         assert_eq!(
             state_color(CellState::Loading, Color::Magenta),
-            Color::DarkGray
+            theme::THEME.quiet
         );
         assert_eq!(
             state_color(CellState::Unsupported, Color::Magenta),
-            Color::DarkGray
+            theme::THEME.quiet
         );
-        assert_eq!(state_color(CellState::Error, Color::Magenta), Color::Red);
+        assert_eq!(
+            state_color(CellState::Error, Color::Magenta),
+            theme::THEME.error
+        );
     }
 
     #[test]
     fn count_color_mutes_a_real_zero_and_accents_a_nonzero_count() {
         let empty: Observation<Vec<String>> = Observation::success(vec![]);
-        assert_eq!(count_color(&empty, Color::Magenta), Color::DarkGray);
+        assert_eq!(count_color(&empty, Color::Magenta), theme::THEME.quiet);
 
         let nonempty: Observation<Vec<String>> = Observation::success(vec!["x".into()]);
         assert_eq!(count_color(&nonempty, Color::Magenta), Color::Magenta);
 
         let errored: Observation<Vec<String>> = Observation::failure("denied");
-        assert_eq!(count_color(&errored, Color::Magenta), Color::Red);
+        assert_eq!(count_color(&errored, Color::Magenta), theme::THEME.error);
 
         let loading: Observation<Vec<String>> = Observation::default();
-        assert_eq!(count_color(&loading, Color::Magenta), Color::DarkGray);
+        assert_eq!(count_color(&loading, Color::Magenta), theme::THEME.quiet);
     }
 
     #[test]
@@ -666,24 +661,24 @@ mod tests {
         let nonempty: Observation<Vec<String>> = Observation::success(vec!["x".into()]);
 
         assert_eq!(
-            count_color_combined(&empty, &empty, Color::Yellow),
-            Color::DarkGray
+            count_color_combined(&empty, &empty, theme::THEME.warning),
+            theme::THEME.quiet
         );
         assert_eq!(
-            count_color_combined(&nonempty, &empty, Color::Yellow),
-            Color::Yellow
+            count_color_combined(&nonempty, &empty, theme::THEME.warning),
+            theme::THEME.warning
         );
         assert_eq!(
-            count_color_combined(&empty, &nonempty, Color::Yellow),
-            Color::Yellow
+            count_color_combined(&empty, &nonempty, theme::THEME.warning),
+            theme::THEME.warning
         );
 
         // An error on either side is more attention-worthy than empty data
         // on the other, so it wins per worse_state's ranking.
         let errored: Observation<Vec<String>> = Observation::failure("denied");
         assert_eq!(
-            count_color_combined(&errored, &empty, Color::Yellow),
-            Color::Red
+            count_color_combined(&errored, &empty, theme::THEME.warning),
+            theme::THEME.error
         );
     }
 
@@ -691,15 +686,15 @@ mod tests {
     fn attention_priority_color_flags_problem_red_and_pending_work_yellow() {
         assert_eq!(
             attention_priority_color(AttentionPriority::Problem),
-            Color::Red
+            theme::THEME.error
         );
         assert_eq!(
             attention_priority_color(AttentionPriority::Pending),
-            Color::Yellow
+            theme::THEME.warning
         );
         assert_eq!(
             attention_priority_color(AttentionPriority::LocalWork),
-            Color::Yellow
+            theme::THEME.warning
         );
         assert_eq!(
             attention_priority_color(AttentionPriority::Quiet),
@@ -712,13 +707,6 @@ mod tests {
         assert_eq!(spinner_frame(0), "·");
         assert_eq!(spinner_frame(5), "∘");
         assert_eq!(spinner_frame(6), "·");
-    }
-
-    #[test]
-    fn meter_is_bounded_and_preserves_empty_state() {
-        assert_eq!(meter(0, 10, 8), "        ");
-        assert_eq!(meter(5, 10, 8), "████    ");
-        assert_eq!(meter(20, 10, 8), "████████");
     }
 
     #[test]
@@ -735,41 +723,6 @@ mod tests {
         assert_eq!(action_message(0, 0, 0, 1, 0), "review 1 release");
         assert_eq!(action_message(0, 0, 0, 0, 1), "review 1 pull request");
         assert_eq!(action_message(0, 0, 0, 0, 0), "all clear");
-    }
-
-    #[test]
-    fn startup_has_a_complete_tower_animation() {
-        assert_eq!(startup_scene(STARTUP_FRAMES), startup_scene(5));
-        assert!(startup_scene(1).contains("/\\"));
-    }
-
-    #[test]
-    fn only_space_skips_startup() {
-        assert!(startup_skips(KeyCode::Char(' ')));
-        assert!(!startup_skips(KeyCode::Enter));
-        assert!(!startup_skips(KeyCode::Char('q')));
-    }
-
-    #[test]
-    fn startup_scene_moves_guard_into_the_tower() {
-        assert!(startup_scene(0).contains(" o "));
-        assert!(startup_scene(3).contains(" o "));
-        assert!(startup_scene(5).contains(" o "));
-        assert!(startup_scene(5).contains("WATCH"));
-    }
-
-    #[test]
-    fn exit_scene_ends_with_guard_leaving_the_tower() {
-        assert!(exit_scene(0).contains("*"));
-        assert!(exit_scene(EXIT_FRAMES - 1).contains("tower is dark"));
-        assert!(!exit_scene(EXIT_FRAMES - 1).contains("o/"));
-    }
-
-    #[test]
-    fn exit_can_be_skipped_without_waiting() {
-        assert!(exit_skips(KeyCode::Char('q')));
-        assert!(exit_skips(KeyCode::Char(' ')));
-        assert!(!exit_skips(KeyCode::Enter));
     }
 
     #[test]
@@ -818,16 +771,16 @@ mod tests {
             .expect("rel/draft value should not be truncated");
         let header_line = lines
             .iter()
-            .find(|l| find_end(l, "Rel / Draft").is_some())
+            .find(|l| find_end(l, "REL / DRAFT").is_some())
             .expect("header row should be present");
 
-        let sync_header_end = find_end(header_line, "Sync*").unwrap();
+        let sync_header_end = find_end(header_line, "SYNC*").unwrap();
         assert_eq!(
             sync_end, sync_header_end,
             "Sync* header should sit flush with the right edge of its column"
         );
 
-        let reldraft_header_end = find_end(header_line, "Rel / Draft").unwrap();
+        let reldraft_header_end = find_end(header_line, "REL / DRAFT").unwrap();
         assert_eq!(
             reldraft_end, reldraft_header_end,
             "Rel / Draft header should sit flush with the right edge of its column"
@@ -916,7 +869,7 @@ mod tests {
         assert_eq!(prs, 1);
         assert_eq!(releases, 3);
         assert_eq!(actionable, 7);
-        assert_eq!(action, "inspect 1 failing checks");
+        assert_eq!(action, "inspect 1 failing check");
     }
 
     #[test]
@@ -944,25 +897,25 @@ mod tests {
     fn status_color_matches_each_health_glyph() {
         let mut error_row = test_row(LocalState::default());
         error_row.local = Observation::failure("boom");
-        assert_eq!(status_color(&error_row), Color::Red);
+        assert_eq!(status_color(&error_row), theme::THEME.error);
 
         let dirty_row = test_row(LocalState {
             staged: 1,
             ..LocalState::default()
         });
-        assert_eq!(status_color(&dirty_row), Color::Yellow);
+        assert_eq!(status_color(&dirty_row), theme::THEME.warning);
 
         let behind_row = test_row(LocalState {
             behind: 1,
             ..LocalState::default()
         });
-        assert_eq!(status_color(&behind_row), Color::Yellow);
+        assert_eq!(status_color(&behind_row), theme::THEME.warning);
 
         let mut loading_row = test_row(LocalState::default());
         loading_row.local.data = None;
         loading_row.local_busy = false;
         loading_row.remote_busy = false;
-        assert_eq!(status_color(&loading_row), Color::DarkGray);
+        assert_eq!(status_color(&loading_row), theme::THEME.quiet);
 
         let clean_row = test_row(LocalState::default());
         assert_eq!(status_color(&clean_row), theme::THEME.accent);
@@ -1022,30 +975,37 @@ mod tests {
 
     #[test]
     fn ci_color_maps_each_label_to_its_own_color() {
-        assert_eq!(ci_color("fail"), Color::Red);
-        assert_eq!(ci_color("running"), Color::Yellow);
+        assert_eq!(ci_color("fail"), theme::THEME.error);
+        assert_eq!(ci_color("running"), theme::THEME.warning);
         assert_eq!(ci_color("pass"), theme::THEME.accent);
-        assert_eq!(ci_color("!"), Color::Red);
-        assert_eq!(ci_color("n/a"), Color::DarkGray);
-        assert_eq!(ci_color("other"), Color::DarkGray);
+        assert_eq!(ci_color("!"), theme::THEME.error);
+        assert_eq!(ci_color("n/a"), theme::THEME.quiet);
+        assert_eq!(ci_color("other"), theme::THEME.quiet);
     }
 
     #[test]
     fn items_formats_label_error_and_each_item() {
         let with_error = Observation::<Vec<crate::model::Item>>::failure("boom");
-        let s = items("Widgets", &with_error);
+        let text = |lines: Vec<ratatui::text::Line>| {
+            lines
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let s = text(items("Widgets", &with_error));
         assert!(s.contains("Widgets"));
         assert!(s.contains("boom"));
 
         let empty = Observation::success(Vec::<crate::model::Item>::new());
-        assert!(items("Widgets", &empty).contains("None observed"));
+        assert!(text(items("Widgets", &empty)).contains("None observed"));
 
         let with_item = Observation::success(vec![crate::model::Item {
             title: "T1".into(),
             detail: "D1".into(),
             url: "U1".into(),
         }]);
-        let rendered = items("Widgets", &with_item);
+        let rendered = text(items("Widgets", &with_item));
         assert!(rendered.contains("T1"));
         assert!(rendered.contains("D1"));
         assert!(rendered.contains("U1"));
@@ -1092,9 +1052,9 @@ mod tests {
 
         let header_line = lines
             .iter()
-            .find(|l| find_end(l, "Sync*").is_some())
+            .find(|l| find_end(l, "SYNC*").is_some())
             .expect("header row should be present");
-        let sync_col = find_end(header_line, "Sync*").unwrap() - 1;
+        let sync_col = find_end(header_line, "SYNC*").unwrap() - 1;
 
         let err_line = lines
             .iter()
@@ -1120,7 +1080,7 @@ mod tests {
     }
 
     #[test]
-    fn calm_count_only_counts_rows_with_the_calm_glyph() {
+    fn health_bar_divides_its_width_over_calm_and_pending_rows() {
         let mut app = App::new(Vec::new());
         app.rows.push(test_row(LocalState::default())); // calm: ●
         app.rows.push(test_row(LocalState::default())); // calm: ●
@@ -1130,124 +1090,20 @@ mod tests {
         })); // dirty: ◆, not calm
 
         let text = render_text(&mut app);
-        // meter(2, 3, 8) = 6 filled blocks; meter(1, 3, 8) (the wrong count
-        // a `==` -> `!=` mutation would produce) is 3 -- distinguishable by
-        // counting. Nothing else in the UI renders '█'.
-        assert_eq!(text.matches('█').count(), 6, "{text}");
-    }
-
-    #[test]
-    fn startup_animation_lasts_at_least_twice_the_original_duration() {
-        assert!(std::hint::black_box(STARTUP_DURATION_MS) >= 3_900);
-    }
-
-    #[test]
-    fn animation_tower_is_not_pushed_to_the_right() {
-        for scene in (0..6).flat_map(|i| [startup_scene(i), exit_scene(i)]) {
-            let tower_line = scene
-                .lines()
-                .find(|line| line.contains("/\\") || line.contains("/##\\"))
-                .unwrap();
-            let marker = if tower_line.contains("/\\") {
-                "/\\"
-            } else {
-                "/##\\"
-            };
-            assert!(
-                tower_line.find(marker).unwrap() < 24,
-                "tower line {tower_line:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn rendered_tower_stays_centered_in_every_frame() {
-        for (width, height) in [(40, 18), (80, 24), (121, 41)] {
-            for step in 0..6 {
-                for scene in [startup_scene(step), exit_scene(step)] {
-                    let mut terminal =
-                        ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height))
-                            .unwrap();
-                    terminal
-                        .draw(|frame| draw_animation(frame, scene.clone()))
-                        .unwrap();
-                    let buffer = terminal.backend().buffer();
-                    let roof: Vec<_> = (0..height)
-                        .flat_map(|y| (0..width).map(move |x| (x, y)))
-                        .filter(|&(x, y)| buffer[(x, y)].symbol() == "#")
-                        .collect();
-                    let left = roof.iter().map(|p| p.0).min().unwrap();
-                    let right = roof.iter().map(|p| p.0).max().unwrap();
-                    assert!((i32::from(left + right) - i32::from(width - 1)).abs() <= 1);
-                    let top = roof.iter().map(|p| p.1).min().unwrap() - 3;
-                    for y in 5..12 {
-                        assert_eq!(buffer[(left - 2, top + y)].symbol(), "|");
-                        assert_eq!(buffer[(right + 2, top + y)].symbol(), "|");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn animation_scene_rows_use_one_fixed_width_canvas() {
-        for scene in (0..6).flat_map(|i| [startup_scene(i), exit_scene(i)]) {
-            assert!(
-                scene
-                    .lines()
-                    .all(|line| line.chars().count() == SCENE_WIDTH),
-                "{scene:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn centered_text_starts_at_the_expected_column() {
-        // SCENE_WIDTH (40) - "P H R O U R I O N".len() (17) = 23, halved
-        // and truncated by integer division: 11. Hardcoded rather than
-        // recomputed with the same formula, so a wrong operator in
-        // `centered()` actually changes the expected value here too.
-        let scene = startup_scene(0);
-        let title_line = scene.lines().next().unwrap();
-        let leading_spaces = title_line.chars().take_while(|&c| c == ' ').count();
-        assert_eq!(leading_spaces, 11, "line: {title_line:?}");
-        assert!(title_line[11..].starts_with("P H R O U R I O N"));
-    }
-
-    #[test]
-    fn exiting_guard_moves_through_each_expected_position() {
-        let position = |frame: usize| {
-            let scene = exit_scene(frame);
-            for (y, line) in scene.lines().enumerate() {
-                if let Some(x) = line.find(" o ") {
-                    return (x, y);
-                }
-            }
-            panic!("guard not found in exiting scene frame {frame}: {scene}");
-        };
-        assert_eq!(position(0), (18, 5));
-        assert_eq!(position(1), (18, 7));
-        assert_eq!(position(2), (24, 9));
-        assert_eq!(position(3), (29, 9));
-        assert_eq!(position(4), (34, 9));
-    }
-
-    #[test]
-    fn startup_guard_moves_through_each_expected_position() {
-        let position = |frame: usize| {
-            let scene = startup_scene(frame);
-            for (y, line) in scene.lines().enumerate() {
-                if let Some(x) = line.find(" o ") {
-                    return (x, y);
-                }
-            }
-            panic!("guard not found in startup scene frame {frame}: {scene}");
-        };
-        assert_eq!(position(0), (2, 9));
-        assert_eq!(position(1), (8, 9));
-        assert_eq!(position(2), (13, 9));
-        assert_eq!(position(3), (18, 9));
-        assert_eq!(position(4), (18, 7));
+        // One pending row of three: calm keeps two thirds of the bar.
+        assert!(text.contains("━"), "{text}");
+        let widths: Vec<_> = health_bar(&app, 9)
+            .spans
+            .iter()
+            .map(|span| (span.width(), span.style.fg))
+            .collect();
+        assert_eq!(
+            widths,
+            [
+                (6, Some(theme::THEME.accent)),
+                (3, Some(theme::THEME.warning))
+            ]
+        );
     }
 
     #[test]
@@ -1298,59 +1154,6 @@ mod tests {
         app.record("entry 100");
         assert_eq!(app.log.len(), 100, "log must stay capped at 100 entries");
         assert_eq!(app.log[0], "entry 1", "the oldest entry must be dropped");
-    }
-
-    #[test]
-    fn leg_glyph_is_drawn_two_rows_below_the_guard_and_alternates_by_frame_parity() {
-        let leg_at = |scene: &str, x: usize, y: usize| -> String {
-            scene
-                .lines()
-                .nth(y)
-                .unwrap()
-                .chars()
-                .skip(x)
-                .take(3)
-                .collect()
-        };
-        // startup frame 0: guard at (2, 9) (see startup_guard_moves_through_...);
-        // even step -> "/ \".
-        assert_eq!(leg_at(&startup_scene(0), 2, 11), "/ \\");
-        // startup frame 1: guard at (8, 9); odd step -> " /|".
-        assert_eq!(leg_at(&startup_scene(1), 8, 11), " /|");
-    }
-
-    #[test]
-    fn tower_light_is_lit_only_at_the_final_startup_frame_and_the_first_exiting_frame() {
-        assert!(startup_scene(5).contains('*'));
-        assert!(!startup_scene(0).contains('*'));
-        assert!(exit_scene(0).contains('*'));
-        assert!(!exit_scene(5).contains('*'));
-    }
-
-    #[test]
-    fn draw_animation_colors_rows_15_and_17_gray_and_others_accent() {
-        let scene = startup_scene(0);
-        let backend = ratatui::backend::TestBackend::new(SCENE_WIDTH as u16, SCENE_HEIGHT as u16);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| draw_animation(frame, scene.clone()))
-            .unwrap();
-        let buffer = terminal.backend().buffer();
-        for y in 0..SCENE_HEIGHT as u16 {
-            let expected = if y == 15 || y == 17 {
-                Color::DarkGray
-            } else {
-                theme::THEME.accent
-            };
-            // The line's style applies across its whole rendered span
-            // (including leading space characters), so column 0 reflects
-            // the row's color regardless of what glyph sits there.
-            assert_eq!(
-                buffer[(0, y)].fg,
-                expected,
-                "row {y} should be {expected:?}"
-            );
-        }
     }
 
     fn render_app(app: &mut App, width: u16, height: u16) -> Buffer {
@@ -1538,7 +1341,7 @@ mod tests {
         let buffer = render_app(&mut app, 140, 30);
         let footer = buffer_lines(&buffer)[28..].join("\n");
 
-        assert!(footer.contains("? help · Enter details · / filter · r refresh · q quit"));
+        assert!(footer.contains("? help   Enter details   / filter   r refresh   q quit"));
         assert!(!footer.contains("w workspace"));
         assert!(!footer.contains("m/u membership"));
     }
@@ -1624,6 +1427,94 @@ mod tests {
     }
 
     #[test]
+    fn failed_checks_get_an_error_bullet_but_issue_labels_do_not() {
+        let item = crate::model::Item {
+            title: "marker".into(),
+            detail: "error".into(),
+            ..Default::default()
+        };
+        let mut row = test_row(LocalState::default());
+        row.remote.ci = Observation::success(vec![item.clone()]);
+        row.remote.issues = Observation::success(vec![item]);
+        let mut app = App::new(Vec::new());
+        app.rows.push(row);
+        let mut bullet = |tab| {
+            app.tab = tab;
+            let buffer = render_app(&mut app, 140, 45);
+            let (y, line) = buffer_lines(&buffer)
+                .into_iter()
+                .enumerate()
+                .find(|(_, line)| line.contains("● marker"))
+                .unwrap();
+            let x = line[..line.find("● marker").unwrap()].chars().count();
+            buffer[(x as u16, y as u16)].fg
+        };
+        assert_eq!(bullet(0), theme::THEME.error);
+        assert_eq!(bullet(3), theme::THEME.accent);
+    }
+
+    #[test]
+    fn workspaces_show_their_counts_and_the_picker_moves_the_mark() {
+        let mut app = App::with_registry(Registry {
+            workspaces: vec!["Tools".into()],
+            ..Registry::default()
+        });
+        let mut row = test_row(LocalState::default());
+        row.repo.workspaces = vec!["tools".into()];
+        app.rows.push(row);
+        app.rows.push(test_row(LocalState::default()));
+
+        let marked = |app: &mut App| {
+            buffer_lines(&render_app(app, 160, 45))
+                .into_iter()
+                .filter_map(|line| line.strip_prefix("▌ ").map(str::to_string))
+                .map(|line| {
+                    line.split_whitespace()
+                        .take(2)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(marked(&mut app), ["All 2"]);
+        app.mode = app::Mode::Workspace(1);
+        assert_eq!(marked(&mut app), ["Tools 1"]);
+        assert!(buffer_contains(
+            &render_app(&mut app, 100, 30),
+            " All 2  Tools 1 "
+        ));
+    }
+
+    #[test]
+    fn every_mode_draws_at_every_terminal_size() {
+        for (width, height) in [
+            (1, 1),
+            (3, 2),
+            (12, 5),
+            (40, 12),
+            (80, 24),
+            (113, 33),
+            (230, 60),
+        ] {
+            for repositories in [0, 1, 40] {
+                let mut app = App::with_registry(Registry {
+                    workspaces: vec!["Tools".into()],
+                    ..Registry::default()
+                });
+                app.rows = vec![test_row(LocalState::default()); repositories];
+                app.selected = repositories.saturating_sub(1);
+                render_app(&mut app, width, height);
+                app.mode = app::Mode::Filter;
+                render_app(&mut app, width, height);
+                app.open_accounts();
+                render_app(&mut app, width, height);
+                app.open_help();
+                render_app(&mut app, width, height);
+            }
+        }
+    }
+
+    #[test]
     fn default_branch_placeholder_shows_error_glyph_only_when_it_itself_errored() {
         let mut error_row = test_row(LocalState::default());
         error_row.remote.default_branch = Observation::failure("boom");
@@ -1659,11 +1550,11 @@ mod tests {
         };
 
         assert!(
-            !render_at(109).contains("Review"),
+            !render_at(109).contains("REVIEW"),
             "109 columns should be narrow"
         );
         assert!(
-            render_at(110).contains("Review"),
+            render_at(110).contains("REVIEW"),
             "110 columns should be wide"
         );
     }
@@ -1712,12 +1603,12 @@ mod tests {
                 let line: String = (0..buffer.area.width)
                     .map(|x| buffer[(x, y)].symbol())
                     .collect();
-                if let Some(byte_pos) = line.find("ACTION:") {
-                    let char_pos = line[..byte_pos].chars().count() as u16;
+                if let Some(byte_pos) = line.find(" NEXT ") {
+                    let char_pos = line[..byte_pos].chars().count() as u16 + 6;
                     return buffer[(char_pos, y)].fg;
                 }
             }
-            panic!("ACTION: not found in rendered output: nothing to sample");
+            panic!("NEXT not found in rendered output: nothing to sample");
         };
 
         let mut failing_app = App::new(Vec::new());
@@ -1727,14 +1618,14 @@ mod tests {
             ..Default::default()
         }]);
         failing_app.rows.push(failing_row);
-        assert_eq!(color_at_action(&mut failing_app), Color::Red);
+        assert_eq!(color_at_action(&mut failing_app), theme::THEME.error);
 
         let mut actionable_app = App::new(Vec::new());
         actionable_app.rows.push(test_row(LocalState {
             modified: 1,
             ..LocalState::default()
         }));
-        assert_eq!(color_at_action(&mut actionable_app), Color::Yellow);
+        assert_eq!(color_at_action(&mut actionable_app), theme::THEME.warning);
 
         let mut calm_app = App::new(Vec::new());
         calm_app.rows.push(test_row(LocalState::default()));
