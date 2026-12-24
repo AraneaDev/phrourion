@@ -13,26 +13,24 @@ The first version does not merge or close pull requests, publish releases, push 
 Illustrative data:
 
 ```text
-Phrourion                                  13 repos  Updated 12s ago
+◈ phrourion  ▸ / to filter                              All · 13 repositories
 
-Repository       Branch    Local       Sync      PRs  Releases  CI
-Argos-MCP        main      clean       current    0      0      pass
-Chaos-MCP        main      clean       behind 2   1      0      running
-Knossos-MCP      fix/docs  modified 3  ahead 1    1      0      pass
-...
-phrourion        main      clean       current    0      0      pass
+HEALTH            LOCAL WORK    REVIEW       CHECKS       NEXT
+━━━━━━━━━━━━━━    1 dirty       2 PRs        0 failing    clean 1 dirty checkout
+11 calm 2 pending 1 behind      0 releases   1 running
 
-Chaos-MCP
-Folder   /home/tim/Work/AraneaDev/Chaos-MCP
-Remote   github.com/AraneaDev/Chaos-MCP
-Branches main, fix/execution
-Release  latest v5.1.1 | no pending release PRs
-Action   Pull main: 2 incoming commits
+WORKSPACES     REPOSITORY    ATTENTION      BRANCH    LOCAL        SYNC*     CI
+▌ All     13   ↓ Chaos-MCP   2 incoming     main      clean        behind 2  running
+  mcp      3   ◆ Knossos-MCP Local changes  fix/docs  S0 M3 ?0 !0  current   pass
+  tools   10   ● Argos-MCP                  main      clean        current   pass
+
+               Chaos-MCP · main · 2 incoming           REPOSITORY
+                1 State  2 Branches  3 PRs  4 Issues   Folder: ~/Work/Chaos-MCP
 
 ? help   Enter details   / filter   r refresh   q quit
 ```
 
-The upper table lists repositories. The lower pane shows the selected repository and its exact folder. Details provide tabs for working tree changes, branches, pull requests, releases, and action output. Narrow terminals hide secondary columns while retaining all fields in details.
+Figures run along the top, with workspaces beside the list of repositories. The list gets about two thirds of the space below the figures. Cards under it show the selected repository and its exact folder. Details provide tabs for working tree changes, branches, pull requests, releases, and action output. Narrow terminals hide secondary columns while retaining all fields in details.
 
 Up/Down and `j`/`k` select rows. Enter opens details; Escape returns. Within
 details, Left/Right and `h`/`l` select the previous or next tab, matching
