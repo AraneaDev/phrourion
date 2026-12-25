@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/AraneaDev/phrourion/compare/v1.1.1...v1.1.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* give the panels room and say when details go on ([#64](https://github.com/AraneaDev/phrourion/issues/64)) ([876821f](https://github.com/AraneaDev/phrourion/commit/876821fda42f3632158c5abe23f1b0a4b30a1dcb))
+
 ## [1.1.1](https://github.com/AraneaDev/phrourion/compare/v1.1.0...v1.1.1) (2026-12-25)
 
 
