@@ -3,8 +3,8 @@
 
 use crate::{
     auth::{KeyringCredentialStore, resolve_credential},
-    model::{Item, Observation, ProviderKind, RemoteState, Repo},
-    provider::{self, RemoteProvider, SnapshotFuture},
+    model::{Failure, Item, Observation, Origin, ProviderKind, RemoteState, Repo},
+    provider::{self, FailureFuture, RemoteProvider, SnapshotFuture},
     provider_http::{Auth, HttpClient},
 };
 use anyhow::{Context, Result};
@@ -45,6 +45,83 @@ pub(crate) fn base_url(host: &str) -> String {
     format!("{root}/api/v1")
 }
 
+fn client(host: &str) -> Result<HttpClient> {
+    let credential =
+        resolve_credential(&KeyringCredentialStore, ProviderKind::Forgejo, host, None)?;
+    let auth = credential
+        .secret()
+        .map(|token| Auth::Token(token.into()))
+        .unwrap_or(Auth::None);
+    HttpClient::new(&base_url(host), auth)
+}
+
+/// The start of a link to this server. Forgejo leaves it out of the links to its own CI.
+fn web_root(host: &str) -> String {
+    base_url(host).trim_end_matches("/api/v1").to_string()
+}
+
+fn absolute(host: &str, url: String) -> String {
+    if url.starts_with('/') {
+        web_root(host) + &url
+    } else {
+        url
+    }
+}
+
+/// The number of the run and the place of the job in it, if this is a link to a job of
+/// the project on this server.
+fn job_link(repo: &Repo, url: &str) -> Option<(u64, usize)> {
+    let url = absolute(&repo.identity.host, url.to_string());
+    let path = url
+        .strip_prefix(&web_root(&repo.identity.host))?
+        .strip_prefix(&format!("/{}/actions/runs/", repo.identity.project))?;
+    let (run, job) = path.split_once("/jobs/")?;
+    Some((run.parse().ok()?, job.split('/').next()?.parse().ok()?))
+}
+
+/// Finds the job behind a failed commit status, and reads its log.
+async fn job_failure(repo: &Repo, item: &Item) -> Result<Failure> {
+    let Some((number, place)) = job_link(repo, &item.url) else {
+        return Ok(Failure::noted(provider::OTHER_SERVICE, true));
+    };
+    let host = repo.identity.host.as_str();
+    let actions = format!("repos/{}/actions", repo.identity.project);
+    let runs = get(
+        host,
+        &format!("{actions}/runs"),
+        &[("run_number", &number.to_string())],
+    )
+    .await?;
+    // A server that does not know the filter answers with other runs too.
+    let run = runs["workflow_runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|run| run["index_in_repo"] == number)
+        .and_then(|run| run["id"].as_u64())
+        .context("The run was not found")?;
+    let jobs = get(host, &format!("{actions}/runs/{run}/jobs"), &[]).await?;
+    let jobs = jobs.as_array().context("Expected a list of jobs")?;
+    // The status is called "workflow / job (event)".
+    let is_named = |job: &&Value| {
+        job["name"]
+            .as_str()
+            .is_some_and(|name| item.title.contains(&format!("/ {name} (")))
+    };
+    let job = jobs
+        .get(place)
+        .filter(is_named)
+        .or_else(|| jobs.iter().find(is_named))
+        .or_else(|| jobs.get(place))
+        .context("The job was not found")?;
+    let id = job["id"].as_u64().context("The job has no ID")?;
+    let log = client(host)?
+        .get_bytes(&format!("{actions}/jobs/{id}/logs"), provider::LOG_DOWNLOAD)
+        .await;
+    let name = job["name"].as_str().map(str::to_string);
+    Ok(provider::explain(name, None, Ok(Vec::new()), log))
+}
+
 pub(crate) async fn get(host: &str, path: &str, query: &[(&str, &str)]) -> Result<Value> {
     let endpoint = if query.is_empty() {
         path.to_string()
@@ -53,16 +130,7 @@ pub(crate) async fn get(host: &str, path: &str, query: &[(&str, &str)]) -> Resul
         serializer.extend_pairs(query.iter().copied());
         format!("{path}?{}", serializer.finish())
     };
-    let credential =
-        resolve_credential(&KeyringCredentialStore, ProviderKind::Forgejo, host, None)?;
-    let auth = credential
-        .secret()
-        .map(|token| Auth::Token(token.into()))
-        .unwrap_or(Auth::None);
-    match HttpClient::new(&base_url(host), auth)?
-        .get_json_value(&endpoint)
-        .await
-    {
+    match client(host)?.get_json_value(&endpoint).await {
         Err(error) if error.to_string().contains("HTTP 404 Not Found") => Err(HttpError {
             status: StatusCode::NOT_FOUND,
             message: error.to_string(),
@@ -109,6 +177,20 @@ pub(crate) async fn paginated(
 pub struct Forgejo;
 
 impl RemoteProvider for Forgejo {
+    fn failure<'a>(&'a self, repo: &'a Repo, item: &'a Item) -> FailureFuture<'a> {
+        Box::pin(async move {
+            match job_failure(repo, item).await {
+                Ok(failure) => failure,
+                Err(error) if is_not_found(&error) => {
+                    Failure::noted("This server does not offer the log of a job", true)
+                }
+                Err(error) => {
+                    Failure::noted(format!("The job could not be read: {error:#}"), false)
+                }
+            }
+        })
+    }
+
     fn snapshot<'a>(&'a self, repo: &'a Repo) -> SnapshotFuture<'a> {
         Box::pin(async move {
             let host = repo.identity.host.as_str();
@@ -248,8 +330,13 @@ impl RemoteProvider for Forgejo {
                             .flatten()
                             .map(|s| Item {
                                 title: provider::text(s, "context"),
-                                url: provider::text(s, "target_url"),
-                                detail: format!("{} | {sha}", provider::text(s, "state")),
+                                url: absolute(host, provider::text(s, "target_url")),
+                                detail: format!(
+                                    "{} | {sha}",
+                                    // Forgejo calls it status, GitHub's API state.
+                                    s["status"].as_str().or(s["state"].as_str()).unwrap_or("")
+                                ),
+                                origin: s["id"].as_u64().map(Origin::Status),
                                 ..Default::default()
                             })
                             .collect();
@@ -272,6 +359,7 @@ impl RemoteProvider for Forgejo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::FailureSource;
 
     // Rust's test harness runs #[test]/#[tokio::test] fns concurrently on
     // separate threads by default, but PHROURION_FORGEJO_TEST_URL and any
@@ -283,6 +371,25 @@ mod tests {
     use crate::test_support::{
         FORGEJO_ENV_LOCK as ENV_LOCK, MockServer, TestServer, mock_server, response, test_server,
     };
+
+    fn test_repo() -> Repo {
+        Repo {
+            id: "t".into(),
+            name: "t".into(),
+            path: std::env::temp_dir(),
+            remote: "origin".into(),
+            identity: crate::model::Remote {
+                kind: crate::model::ProviderKind::Forgejo,
+                host: "mock".into(),
+                project: "org/repo".into(),
+            },
+            enabled: true,
+            release_workflows: vec![],
+            release_labels: vec![],
+            issue_labels: vec![],
+            workspaces: vec![],
+        }
+    }
 
     struct MockResponse {
         status: u16,
@@ -606,22 +713,7 @@ mod tests {
             r#"[{"tag_name":"v1-draft","draft":true,"html_url":"u1","published_at":""},{"tag_name":"v2-published","draft":false,"html_url":"u2","published_at":"2024-01-01"}]"#.into(),
         )])
         .await;
-        let repo = crate::model::Repo {
-            id: "t".into(),
-            name: "t".into(),
-            path: std::env::temp_dir(),
-            remote: "origin".into(),
-            identity: crate::model::Remote {
-                kind: crate::model::ProviderKind::Forgejo,
-                host: "mock".into(),
-                project: "org/repo".into(),
-            },
-            enabled: true,
-            release_workflows: vec![],
-            release_labels: vec![],
-            issue_labels: vec![],
-            workspaces: vec![],
-        };
+        let repo = test_repo();
         let state = with_test_url(server.root_url(), Forgejo.snapshot(&repo)).await;
 
         let drafts = state.drafts.data.expect("drafts should be populated");
@@ -631,5 +723,82 @@ mod tests {
         let published = state.published.data.expect("published should be populated");
         assert_eq!(published.len(), 1);
         assert_eq!(published[0].title, "v2-published");
+    }
+
+    // Answers like a server with one failed job, whose log is the fixture.
+    async fn failing_server() -> TestServer {
+        serve_routed_mock(vec![
+            (
+                "/actions/jobs/9313/logs",
+                include_str!("../tests/fixtures/forgejo/job.log").into(),
+            ),
+            (
+                "/actions/runs/2850/jobs",
+                r#"[{"id":9312,"name":"docker","status":"success"},{"id":9313,"name":"test","status":"failure"}]"#.into(),
+            ),
+            (
+                "/actions/runs",
+                r#"{"total_count":1,"workflow_runs":[{"id":2850,"index_in_repo":220}]}"#.into(),
+            ),
+            (
+                "/commits/main/status",
+                r#"{"sha":"abc","state":"failure","statuses":[{"id":5,"context":"CI / test (push)","status":"failure","target_url":"/org/repo/actions/runs/220/jobs/1"},{"id":6,"context":"docs","status":"success","target_url":"https://docs.example.com/1"}]}"#.into(),
+            ),
+            ("/branches", "[]".into()),
+            ("/pulls", "[]".into()),
+            ("/issues", "[]".into()),
+            ("/releases", "[]".into()),
+            ("/repos/org/repo", r#"{"default_branch":"main"}"#.into()),
+        ])
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_failed_status_is_seen_and_explained() {
+        let _guard = ENV_LOCK.lock().await;
+        let server = failing_server().await;
+        let repo = test_repo();
+        let (checks, failure) = with_test_url(server.root_url(), async {
+            let checks = Forgejo.snapshot(&repo).await.ci.data.unwrap();
+            let failure = Forgejo.failure(&repo, &checks[0]).await;
+            (checks, failure)
+        })
+        .await;
+        assert!(checks[0].failed() && !checks[1].failed());
+        assert!(
+            checks[0].url.starts_with("http") && checks[0].url.ends_with("/runs/220/jobs/1"),
+            "{}",
+            checks[0].url
+        );
+        assert_eq!(checks[1].url, "https://docs.example.com/1");
+        assert_eq!(failure.job.as_deref(), Some("test"));
+        assert_eq!(
+            failure.message.as_deref(),
+            Some("Error: Test timed out in 5000ms.")
+        );
+        assert_eq!(failure.location.as_deref(), Some("src/widget.test.ts:31"));
+        assert_eq!(failure.source, FailureSource::Log);
+        assert!(failure.complete);
+    }
+
+    #[tokio::test]
+    async fn another_service_and_an_older_server_give_name_and_link() {
+        let _guard = ENV_LOCK.lock().await;
+        let server = test_server(|_| response(404, "{}")).await;
+        let mut item = Item {
+            title: "lint".into(),
+            url: "https://ci.example.com/7".into(),
+            ..Item::default()
+        };
+        let repo = test_repo();
+        let failure = with_test_url(server.root_url(), Forgejo.failure(&repo, &item)).await;
+        assert_eq!(failure.note.as_deref(), Some(provider::OTHER_SERVICE));
+        item.url = "/org/repo/actions/runs/220/jobs/1".into();
+        let failure = with_test_url(server.root_url(), Forgejo.failure(&repo, &item)).await;
+        assert!(failure.message.is_none() && failure.complete);
+        assert_eq!(
+            failure.note.as_deref(),
+            Some("This server does not offer the log of a job")
+        );
     }
 }

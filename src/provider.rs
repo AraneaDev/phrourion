@@ -217,8 +217,8 @@ pub(crate) fn explain(
     };
     let (message, location, source) = if let Some((message, location)) = annotated {
         (Some(message), location, FailureSource::Annotation)
-    } else if let Some(message) = log.as_deref().and_then(failure::from_log) {
-        (Some(message), None, FailureSource::Log)
+    } else if let Some((message, location)) = log.as_deref().and_then(failure::from_log) {
+        (Some(message), location, FailureSource::Log)
     } else {
         (None, None, FailureSource::None)
     };

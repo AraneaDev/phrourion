@@ -9,7 +9,6 @@ const LOG_BYTES: usize = 64 * 1024;
 /// How much of a log is kept after its last error. What follows is mostly cleanup.
 const LINES_AFTER_ERROR: usize = 20;
 const MESSAGE_LINES: usize = 12;
-const ERROR_MARKERS: [&str; 2] = ["##[error]", "::error::"];
 /// What a runner reports about any failing command, which says nothing about the cause.
 const EXIT_CODE: &str = "Process completed with exit code";
 
@@ -19,7 +18,7 @@ pub fn tail(log: &[u8]) -> String {
     let lines: Vec<_> = text.lines().map(plain_line).collect();
     let end = lines
         .iter()
-        .rposition(|line| error_text(line).is_some())
+        .rposition(|line| marker(line).is_some())
         .map_or(lines.len(), |at| {
             lines.len().min(at + 1 + LINES_AFTER_ERROR)
         });
@@ -32,20 +31,22 @@ pub fn tail(log: &[u8]) -> String {
 }
 
 /// The likely error in a log from `tail`: what its first error line says, or the lines
-/// that lead up to it.
-pub fn from_log(log: &str) -> Option<String> {
+/// that lead up to it. With the file and line, if the log names them.
+pub fn from_log(log: &str) -> Option<(String, Option<String>)> {
     let lines: Vec<_> = log.lines().collect();
-    let first = lines
+    let markers: Vec<_> = lines
         .iter()
         .enumerate()
-        .find_map(|(at, line)| Some((at, error_text(line)?)));
-    if let Some((_, text)) = first
-        && !text.is_empty()
-        && !text.starts_with(EXIT_CODE)
-    {
-        return Some(text.to_string());
+        .filter_map(|(at, line)| Some((at, marker(line)?)))
+        .collect();
+    let telling = markers.iter().find_map(|(_, marker)| match marker {
+        Marker::Error { text, place } => Some((text.clone(), place.clone())),
+        Marker::Exit => None,
+    });
+    if telling.is_some() {
+        return telling;
     }
-    let end = first.map_or(lines.len(), |(at, _)| at);
+    let end = markers.first().map_or(lines.len(), |(at, _)| *at);
     let mut before: Vec<_> = lines[..end]
         .iter()
         .rev()
@@ -54,7 +55,7 @@ pub fn from_log(log: &str) -> Option<String> {
         .copied()
         .collect();
     before.reverse();
-    (!before.is_empty()).then(|| before.join("\n"))
+    (!before.is_empty()).then(|| (before.join("\n"), None))
 }
 
 /// The first annotation that names an error, with the file and line it is about.
@@ -83,11 +84,61 @@ pub fn from_annotations(rows: &[Value]) -> Option<(String, Option<String>)> {
         })
 }
 
-fn error_text(line: &str) -> Option<&str> {
-    ERROR_MARKERS
-        .iter()
-        .find_map(|marker| line.trim_start().strip_prefix(marker))
-        .map(str::trim)
+/// A line with which a runner marks an error.
+enum Marker {
+    Error {
+        text: String,
+        place: Option<String>,
+    },
+    /// Only that a command failed.
+    Exit,
+}
+
+fn marker(line: &str) -> Option<Marker> {
+    let line = line.trim();
+    let (text, place) = if let Some(text) = line.strip_prefix("##[error]") {
+        (text.to_string(), None)
+    } else if let Some(command) = line.strip_prefix("::error") {
+        let (properties, text) = command.split_once("::")?;
+        (first_line(text), command_place(properties))
+    } else {
+        // Forgejo's runner speaks for itself behind a gear.
+        let (gear, text) = line.split_once("[runner]: ")?;
+        if gear.chars().any(char::is_alphanumeric) {
+            return None;
+        }
+        (text.split("\\n").next()?.to_string(), None)
+    };
+    let text = text.trim().to_string();
+    if text.is_empty() || text.starts_with(EXIT_CODE) || text.starts_with("exitcode ") {
+        return Some(Marker::Exit);
+    }
+    Some(Marker::Error { text, place })
+}
+
+/// The first line of the text of a workflow command, which escapes line breaks.
+fn first_line(text: &str) -> String {
+    let line = text.split("%0A").next().unwrap_or_default();
+    line.replace("%0D", "").replace("%25", "%")
+}
+
+/// The place in the properties of an error command, such as ` file=a.ts,line=3`.
+fn command_place(properties: &str) -> Option<String> {
+    let property = |name: &str| {
+        properties
+            .split(',')
+            .find_map(|property| property.trim().strip_prefix(name))
+    };
+    let file = property("file=")?;
+    // The checkout is in /workspace/owner/project.
+    let file = match file.strip_prefix("/workspace/") {
+        Some(path) => path.splitn(3, '/').nth(2).unwrap_or(path),
+        None => file,
+    };
+    Some(match property("line=") {
+        Some(line) => format!("{file}:{line}"),
+        None => file.to_string(),
+    })
 }
 
 fn plain_line(line: &str) -> String {
@@ -193,8 +244,11 @@ mod tests {
     #[test]
     fn a_log_gives_the_text_of_its_first_error() {
         assert_eq!(
-            from_log(&tail(LOG)).as_deref(),
-            Some("Error: a tagged pin requires a replacement tag")
+            from_log(&tail(LOG)),
+            Some((
+                "Error: a tagged pin requires a replacement tag".into(),
+                None
+            ))
         );
     }
 
@@ -204,22 +258,53 @@ mod tests {
             .map(|i| format!("line {i}\n\n"))
             .collect::<String>()
             + "##[error]Process completed with exit code 101.\nPost job cleanup.\n";
-        let text = from_log(&log).unwrap();
+        let (text, _) = from_log(&log).unwrap();
         assert!(text.starts_with("line 9\n"), "{text}");
         assert!(text.ends_with("line 20"), "{text}");
     }
 
     #[test]
     fn a_log_without_markers_gives_its_end() {
-        assert_eq!(from_log("one\ntwo\n\n").as_deref(), Some("one\ntwo"));
+        assert_eq!(from_log("one\ntwo\n\n"), Some(("one\ntwo".into(), None)));
         assert_eq!(from_log(" \n"), None);
     }
 
     #[test]
     fn forgejo_markers_count_too() {
         assert_eq!(
-            from_log("a\n::error::Out of disk space\nb").as_deref(),
-            Some("Out of disk space")
+            from_log("a\n::error::Out of disk space\nb"),
+            Some(("Out of disk space".into(), None))
+        );
+    }
+
+    #[test]
+    fn a_forgejo_log_names_the_file_and_the_line() {
+        let log = include_bytes!("../tests/fixtures/forgejo/job.log");
+        assert_eq!(
+            from_log(&tail(log)),
+            Some((
+                "Error: Test timed out in 5000ms.".into(),
+                Some("src/widget.test.ts:31".into())
+            ))
+        );
+    }
+
+    #[test]
+    fn a_forgejo_exit_code_gives_the_lines_before_it() {
+        let log = "npm error missing script: tset\n⚙️ [runner]: exitcode '1': failure\nmore";
+        assert_eq!(
+            from_log(log),
+            Some(("npm error missing script: tset".into(), None))
+        );
+    }
+
+    #[test]
+    fn a_forgejo_job_that_ran_out_of_time_says_so() {
+        let log = "  ✓  all good\n⚙️ [runner]: context deadline exceeded\\nunable to copy\n\
+                   🏁  Job failed";
+        assert_eq!(
+            from_log(log),
+            Some(("context deadline exceeded".into(), None))
         );
     }
 
