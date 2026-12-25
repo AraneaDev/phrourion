@@ -1,24 +1,20 @@
+<!-- aranea-top:start -->
 <div align="center">
 
-# Phrourion
+<h1><picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/media/banner-light.svg">
+  <img src="docs/media/banner.svg" alt="Phrourion: Which repository needs you first?" width="100%">
+</picture></h1>
 
-<img src="docs/media/mark.svg" width="56" alt="">
+[Install](#install) · [Documentation](https://phrourion.aranea.dev) · [Tool page](https://aranea.dev/tools/phrourion)
 
-**Which repository needs you first?**
-
-[Install](#install) · [Documentation](https://phrourion.aranea.dev/) · [Tool page](https://aranea.dev/tools/phrourion)
-
-[![Release](https://img.shields.io/github/v/release/AraneaDev/phrourion?label=release)](https://github.com/AraneaDev/phrourion/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/phrourion/ci.yml?label=CI)](https://github.com/AraneaDev/phrourion/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-227%20passing-2b8a3e)](tests/)
-[![License](https://img.shields.io/github/license/AraneaDev/phrourion?label=license&color=yellow)](./LICENSE)
-[![Language](https://img.shields.io/github/languages/top/AraneaDev/phrourion)](https://github.com/AraneaDev/phrourion)
-[![Last commit](https://img.shields.io/github/last-commit/AraneaDev/phrourion?label=last%20commit)](https://github.com/AraneaDev/phrourion/commits/main)
-[![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
-[![Status](https://img.shields.io/badge/status-stable-2b8a3e)](#install)
-[![Website](https://img.shields.io/badge/website-aranea.dev-0b7285)](https://aranea.dev/tools/phrourion)
+[![Release](https://img.shields.io/github/v/release/AraneaDev/phrourion?label=release&labelColor=191d26&color=00744a)](https://github.com/AraneaDev/phrourion/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/phrourion/ci.yml?branch=main&label=CI&labelColor=191d26)](https://github.com/AraneaDev/phrourion/actions/workflows/ci.yml)
+[![Tested on Linux, macOS, Windows](https://img.shields.io/badge/tested%20on-Linux%20%7C%20macOS%20%7C%20Windows-5b3fe0?labelColor=191d26)](https://github.com/AraneaDev/phrourion/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/AraneaDev/phrourion?label=license&labelColor=191d26&color=5b3fe0)](LICENSE)
 
 </div>
+<!-- aranea-top:end -->
 
 Phrourion puts local changes, branch position, pull requests and checks in one terminal. A failed check moves a checkout to the top of the list.
 
@@ -49,4 +45,12 @@ Select a repository and press Enter to inspect its branch and local changes. Con
 
 [Read the dashboard](docs/dashboard.md) · [Connect a provider](docs/providers.md)
 
-[License](LICENSE) · [Changelog](CHANGELOG.md)
+<!-- aranea-end:start -->
+
+---
+
+[Documentation](https://phrourion.aranea.dev) · [Changelog](CHANGELOG.md) · [License](LICENSE)
+
+See the other [Aranea tools](https://aranea.dev/tools).
+
+<!-- aranea-end:end -->
