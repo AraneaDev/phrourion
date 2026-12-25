@@ -1,10 +1,10 @@
 # Install and discover checkouts
 
-## Download 1.1.0
+## Download the latest release
 
-Install Git and choose an archive from the [stable release](https://github.com/AraneaDev/phrourion/releases/tag/v1.1.0).
-To update from an earlier version, replace both executables. Your existing
-registry works with 1.1.0. Rust is only needed for a source build.
+Install Git and choose an archive from the [latest release](https://github.com/AraneaDev/phrourion/releases/latest).
+To update from an earlier version, replace both executables. Your list of
+repositories stays as it is. Rust is only needed for a source build.
 
 | System | Archive name ends in |
 | --- | --- |
@@ -19,21 +19,23 @@ if your distribution has an older runtime. Windows and macOS builds are unsigned
 
 ### Verify the download
 
-Download `SHA256SUMS` to the same folder as your archive. Compare the full hash
-for your filename before extracting it. For example, on x86-64 Linux run
+Download `SHA256SUMS` to the same folder as your archive, and check the archive
+before you extract it. On Linux run
 
 ```sh
-sha256sum phrourion-1.1.0-x86_64-unknown-linux-gnu.tar.gz
+sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-On macOS use `shasum -a 256` followed by the archive name. In PowerShell use
-`Get-FileHash .\phrourion-1.1.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256`.
+It prints the name of your archive and `OK`. On macOS and Windows, compare the
+full hash with the line for your archive in `SHA256SUMS`. Use `shasum -a 256`
+followed by the archive name on macOS. In PowerShell use
+`Get-FileHash .\phrourion-*-x86_64-pc-windows-msvc.zip -Algorithm SHA256`.
 
 ### Install, update or remove
 
 Extract the archive into a new directory. Add that directory to your user
 `PATH` and open a new terminal. Run `phro --version` and `phrourion --version`.
-Both should show `1.1.0`. If an older version appears, check the order of
+Both should show the version you downloaded. If an older version appears, check the order of
 directories in `PATH`.
 
 To try Phrourion with a separate registry, run these commands from the
@@ -53,9 +55,11 @@ The repository registry and OS keyring entries are stored separately.
 Use Rust 1.88 or newer, Git and a native build toolchain. Install both commands
 for your user with Cargo.
 
+<!-- x-release-please-start-version -->
 ```sh
-cargo install --git https://github.com/AraneaDev/phrourion --tag v1.1.0 --locked --bin phro --bin phrourion
+cargo install --git https://github.com/AraneaDev/phrourion --tag v1.2.0 --locked --bin phro --bin phrourion
 ```
+<!-- x-release-please-end -->
 
 Cargo installs both commands in its bin directory, usually `~/.cargo/bin`.
 Use `cargo uninstall phrourion` to remove a Cargo installation.
@@ -94,5 +98,5 @@ phro
 ```
 
 `phro` is the short command name. The full `phrourion` binary is installed too.
-Both support `add`, `remove`, `list`, and `status`. Run `phro --help` for all
-options.
+Both support `add`, `remove`, `list`, `status`, `pull` and `problems`. Run
+`phro --help` for all options.

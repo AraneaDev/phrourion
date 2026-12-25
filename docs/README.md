@@ -7,7 +7,7 @@
 
 ## Guides and reference
 
-- [Actions and keyboard shortcuts](actions.md): the main keys, and what a pull or checkout does before it changes anything
+- [Actions and keyboard shortcuts](actions.md): the main keys, pulling every checkout at once, and listing what failed from the command line
 - [Provider accounts and permissions](providers.md): set up GitHub, GitLab, Forgejo or Bitbucket, and see which access each one needs
 - [Design and safety model](design.md): what Phrourion watches, how fresh its data is and when it refuses to pull
 - [Roadmap](roadmap.md): ideas for what comes next, grouped by theme
