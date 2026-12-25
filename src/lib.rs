@@ -10,6 +10,7 @@ pub mod git;
 #[allow(dead_code)]
 pub mod gitlab;
 pub mod model;
+pub mod problems;
 pub mod provider;
 #[allow(dead_code)]
 pub(crate) mod provider_http;

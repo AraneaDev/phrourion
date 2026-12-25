@@ -4,7 +4,7 @@ use phrourion::{
     auth::{self, CredentialSource, CredentialStore, KeyringCredentialStore},
     git,
     model::{ProviderKind, Repo},
-    pull, registry, remote, terminal, tui,
+    problems, pull, registry, remote, terminal, tui,
 };
 use std::{
     io::{IsTerminal, Read},
@@ -86,6 +86,18 @@ enum Action {
         /// Fetch and report, but change no branch.
         #[arg(long)]
         dry_run: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show what is wrong with each repository, with the exact error of failed checks.
+    Problems {
+        /// Names or IDs of registered repositories. Shows the end of the log too.
+        #[arg(conflicts_with = "workspace")]
+        names: Vec<String>,
+        /// Every enabled repository of one workspace.
+        #[arg(long)]
+        workspace: Option<String>,
+        /// Print JSON, which always has the logs.
         #[arg(long)]
         json: bool,
     },
@@ -321,6 +333,31 @@ async fn main() -> Result<()> {
                 .iter()
                 .any(|result| matches!(result.outcome, pull::Outcome::Failed { .. }))
             {
+                std::process::exit(1);
+            }
+        }
+        Some(Action::Problems {
+            names,
+            workspace,
+            json,
+        }) => {
+            let data = registry::load(&config)?;
+            let repos = selected_repos(&data, &names, workspace.as_deref())?;
+            let count = repos.len();
+            let found = problems::check(repos).await;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&found)?);
+            } else if found.is_empty() {
+                let plural = if count == 1 { "y" } else { "ies" };
+                println!("No problems in {count} repositor{plural}");
+            } else {
+                let reports: Vec<_> = found
+                    .iter()
+                    .map(|repo| repo.report(!names.is_empty()))
+                    .collect();
+                println!("{}", reports.join("\n\n"));
+            }
+            if found.iter().any(|repo| repo.incomplete()) {
                 std::process::exit(1);
             }
         }

@@ -148,7 +148,7 @@ pub async fn apply_all(previews: Vec<PullPreview>) -> Vec<PullResult> {
 }
 
 /// Runs a few jobs at a time and returns their results in the order of the input.
-async fn in_order<T, R, F>(inputs: Vec<T>, job: impl Fn(T) -> F) -> Vec<R>
+pub(crate) async fn in_order<T, R, F>(inputs: Vec<T>, job: impl Fn(T) -> F) -> Vec<R>
 where
     R: Send + 'static,
     F: Future<Output = R> + Send + 'static,
