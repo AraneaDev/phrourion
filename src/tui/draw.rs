@@ -344,7 +344,8 @@ fn section(
     lines
 }
 
-const HELP_MAX_WIDTH: u16 = 98;
+const HELP_MAX_WIDTH: u16 = 102;
+const HELP_COLUMN_GAP: u16 = 3;
 // At this width the modal has enough room for two readable binding columns.
 const HELP_TWO_COLUMN_MIN_WIDTH: u16 = 96;
 
@@ -396,7 +397,10 @@ fn draw_accounts_modal(frame: &mut Frame, app: &App) {
         .style(pane_style())
         .title_alignment(Alignment::Center)
         .border_style(Style::default().fg(THEME.ruled));
-    let inner = block.inner(area);
+    let mut inner = block.inner(area);
+    if width >= 60 && height >= 14 {
+        inner = Rect::new(inner.x + 3, inner.y + 1, inner.width - 6, inner.height - 1);
+    }
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     let rows = app
@@ -513,14 +517,26 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
     };
     let left_lines = help_lines(left_groups, app, !two_columns);
     let right_lines = help_lines(right_groups, app, false);
+    let widest = |lines: &[Line]| lines.iter().map(Line::width).max().unwrap_or(0) as u16;
+    let left_width = widest(&left_lines);
     let panel_width = help_rect(frame.area(), 0).width;
-    let content_width = panel_width.saturating_sub(2);
+    let inside = panel_width.saturating_sub(2);
+    // Padding only takes columns the text does not need.
+    let needed = if two_columns {
+        left_width + HELP_COLUMN_GAP + widest(&right_lines)
+    } else {
+        left_width
+    };
+    let pad = (inside.saturating_sub(needed) / 2).min(3);
+    let content_width = inside - 2 * pad;
     let content_height = if two_columns {
         left_lines.len().max(right_lines.len()) as u16
     } else {
         wrapped_line_count(&left_lines, content_width)
     };
-    let area = help_rect(frame.area(), content_height);
+    // A blank row below the title and one above the controls, if all still fits.
+    let air = u16::from(content_height + 7 <= frame.area().height);
+    let area = help_rect(frame.area(), content_height + 2 * air);
     if area.is_empty() {
         return;
     }
@@ -538,6 +554,12 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
     let inner = panel.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(panel, area);
+    let inner = Rect::new(
+        inner.x + pad,
+        inner.y + air,
+        inner.width.saturating_sub(2 * pad),
+        inner.height.saturating_sub(air),
+    );
 
     let initial_body_height = inner.height.saturating_sub(1);
     let overflow = content_height > initial_body_height;
@@ -556,9 +578,9 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
 
     if two_columns {
         let columns = Layout::horizontal([
-            Constraint::Fill(1),
-            Constraint::Length(1),
-            Constraint::Fill(1),
+            Constraint::Min(left_width),
+            Constraint::Length(HELP_COLUMN_GAP),
+            Constraint::Length(widest(&right_lines)),
         ])
         .split(vertical[0]);
         frame.render_widget(Paragraph::new(left_lines).scroll((scroll, 0)), columns[0]);
@@ -630,7 +652,7 @@ fn draw_gap(frame: &mut Frame, area: Rect) {
 fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
     let repositories = app.visible().len();
     let name = vec![
-        Span::styled(" ◈", Style::default().fg(THEME.accent)),
+        Span::styled(" 守", Style::default().fg(THEME.accent)),
         Span::styled(" phrourion", Style::default().add_modifier(Modifier::BOLD)),
         Span::styled(format!(" v{}", env!("CARGO_PKG_VERSION")), quiet()),
     ];
@@ -806,21 +828,22 @@ fn draw_figure_band(frame: &mut Frame, app: &App, area: Rect, layout: &Dashboard
             ],
         ),
     ];
-    if area.width >= 140 {
+    let columns = area.width + 2 * layout.margin;
+    if columns >= 140 {
         tiles.push(checks);
     }
-    if area.width >= 190 {
+    if columns >= 190 {
         tiles.insert(0, checkouts);
     }
     tiles.push((THEME.accent, "NEXT", vec![Line::from(next_action(app))]));
 
     let shown = tiles.len() as u16;
-    let width = (area.width.saturating_sub(2 + (shown - 1) * layout.gap)) / shown;
-    let indent = if layout.roomy { 3 } else { 2 };
+    let width = (area.width.saturating_sub((shown - 1) * layout.gap)) / shown;
+    let indent = layout.indent;
     for (at, (color, label, mut body)) in (0u16..).zip(tiles) {
-        let x = area.x + 1 + at * (width + layout.gap);
+        let x = area.x + at * (width + layout.gap);
         let wide = if at == shown - 1 {
-            area.right().saturating_sub(x + 1)
+            area.right().saturating_sub(x)
         } else {
             width
         };
@@ -833,7 +856,8 @@ fn draw_figure_band(frame: &mut Frame, app: &App, area: Rect, layout: &Dashboard
             tile.height.saturating_sub(2),
         );
         if label == "HEALTH" {
-            body = vec![health_bar(app, inner.width.into()), health_names(app)];
+            let bar = inner.width.saturating_sub(indent - 1);
+            body = vec![health_bar(app, bar.into()), health_names(app)];
         }
         for y in tile.top()..tile.bottom() {
             frame
@@ -1136,6 +1160,14 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
         widths.push(Constraint::Fill(1));
     }
     names.extend(headings);
+    // What the fixed columns leave to the one that fills the row: the branch, else the name.
+    let gaps = spacing * names.len().saturating_sub(1) as u16;
+    let taken = 1 + 2 + attention_width + fixed.iter().sum::<u16>() + gaps;
+    let rest = area.width.saturating_sub(taken);
+    let (name_columns, branch_columns) = match widths[0] {
+        Constraint::Length(name) => (name, rest.saturating_sub(name)),
+        _ => (rest, 0),
+    };
     widths.extend(fixed.into_iter().map(Constraint::Length));
 
     let rows = row_texts.into_iter().enumerate().map(|(index, r)| {
@@ -1158,7 +1190,10 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
         let mut cells = vec![
             Cell::from(Line::from(vec![
                 Span::styled(format!("{} ", r.glyph), tone(r.tone)),
-                Span::styled(r.name, name_style),
+                Span::styled(
+                    fit(&r.name, name_columns.saturating_sub(2).into()),
+                    name_style,
+                ),
             ])),
             Cell::from(r.attention).style(tone(r.attention_color)),
         ];
@@ -1169,7 +1204,9 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
             r.tone
         };
         if !narrow {
-            cells.push(Cell::from(r.branch).style(tone(THEME.secondary)));
+            cells.push(
+                Cell::from(fit(&r.branch, branch_columns.into())).style(tone(THEME.secondary)),
+            );
             cells.push(right(r.local, state));
         }
         cells.push(right(r.sync, state));
@@ -1376,15 +1413,43 @@ fn join_sections(sections: Vec<Vec<Line<'static>>>) -> Vec<Line<'static>> {
 }
 
 /// Fills a card and returns the part of it that holds text.
-fn draw_card(frame: &mut Frame, area: Rect, roomy: bool) -> Rect {
+fn draw_card(frame: &mut Frame, area: Rect, layout: &DashboardLayout) -> Rect {
     frame.render_widget(Block::new().style(pane_style()), area);
-    let (x, y) = if roomy { (2, 1) } else { (1, 0) };
+    let (x, y) = (layout.indent, u16::from(layout.roomy));
     Rect::new(
         area.x + x,
         area.y + y,
         area.width.saturating_sub(2 * x),
         area.height.saturating_sub(2 * y),
     )
+}
+
+/// Draws the text of a card from this line on. What goes on below it is counted on the
+/// last row, with the key that gets there.
+fn draw_card_text(
+    frame: &mut Frame,
+    lines: Vec<Line<'static>>,
+    scroll: u16,
+    key: &str,
+    area: Rect,
+) {
+    let text = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let left = text
+        .line_count(area.width)
+        .saturating_sub(usize::from(scroll) + usize::from(area.height));
+    if left == 0 || area.is_empty() {
+        frame.render_widget(text.scroll((scroll, 0)), area);
+        return;
+    }
+    let [above, last] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+    frame.render_widget(text.scroll((scroll, 0)), above);
+    frame.render_widget(
+        Paragraph::new(Line::styled(
+            format!("… {} more lines{key}", left + 1),
+            quiet(),
+        )),
+        last,
+    );
 }
 
 fn draw_cards(frame: &mut Frame, app: &App, row: &RowState, area: Rect, layout: &DashboardLayout) {
@@ -1399,12 +1464,12 @@ fn draw_cards(frame: &mut Frame, app: &App, row: &RowState, area: Rect, layout: 
         .split(area);
         details_area = columns[0];
         draw_gap(frame, columns[1]);
-        let inner = draw_card(frame, columns[2], layout.roomy);
+        let inner = draw_card(frame, columns[2], layout);
         let mut lines = vec![Line::styled("REPOSITORY", heading_style()), Line::default()];
         lines.extend(repository_facts(row));
-        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+        draw_card_text(frame, lines, 0, "", inner);
     }
-    let inner = draw_card(frame, details_area, layout.roomy);
+    let inner = draw_card(frame, details_area, layout);
     let mut head = Vec::new();
     if inner.height >= 8 {
         let mut title = Line::from(Span::styled(
@@ -1443,12 +1508,7 @@ fn draw_cards(frame: &mut Frame, app: &App, row: &RowState, area: Rect, layout: 
     if !beside {
         lines = join_sections(vec![repository_facts(row), lines]);
     }
-    frame.render_widget(
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .scroll((app.scroll, 0)),
-        parts[1],
-    );
+    draw_card_text(frame, lines, app.scroll, ", PageDown scrolls", parts[1]);
 }
 
 fn draw_empty(frame: &mut Frame, app: &App, area: Rect) {
@@ -1637,11 +1697,18 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             .unwrap_or(0)
     };
     let layout = dashboard_layout(screen.width, screen.height, workspace_columns);
+    // Header and footer bring a column of space of their own, which ends at the margin.
+    let inset = layout.margin.saturating_sub(1);
+    let inside = |area: Rect| Rect {
+        x: screen.x + layout.margin,
+        width: screen.width - 2 * layout.margin,
+        ..area
+    };
     let mut y = screen.y;
     // Hands out the next rows from the top, never beyond the bottom of the screen.
     let mut take = |rows: u16| {
         let height = rows.min(screen.bottom() - y);
-        let area = Rect::new(screen.x, y, screen.width, height);
+        let area = Rect::new(screen.x + inset, y, screen.width - 2 * inset, height);
         y += height;
         area
     };
@@ -1662,24 +1729,22 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         );
     }
     if screen.height >= 18 {
-        draw_between(frame, take(1));
+        draw_between(frame, inside(take(1)));
     }
     if layout.figures == Figures::Band {
-        draw_figure_band(frame, app, take(band_rows(layout.roomy)), &layout);
-        draw_between(frame, take(1));
+        draw_figure_band(frame, app, inside(take(band_rows(layout.roomy))), &layout);
+        draw_between(frame, inside(take(1)));
     }
-    let body = take(layout.body_rows);
+    let body = inside(take(layout.body_rows));
     if layout.airy {
-        draw_between(frame, take(1));
+        draw_between(frame, inside(take(1)));
     }
     draw_footer(frame, app, take(FOOTER_ROWS));
 
-    let mut main = Rect::new(
-        body.x + layout.margin,
-        body.y,
-        layout.main_width,
-        body.height,
-    );
+    let mut main = Rect {
+        width: layout.main_width,
+        ..body
+    };
     if layout.workspaces == Workspaces::Sidebar {
         let sidebar = Rect::new(main.x, body.y, layout.sidebar_width, body.height);
         draw_sidebar(frame, app, sidebar, layout.roomy);

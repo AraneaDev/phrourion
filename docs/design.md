@@ -13,7 +13,7 @@ The first version does not merge or close pull requests, publish releases, push 
 Illustrative data:
 
 ```text
-◈ phrourion  ▸ / to filter                              All · 13 repositories
+守 phrourion  ▸ / to filter                              All · 13 repositories
 
 HEALTH            LOCAL WORK    REVIEW       CHECKS       NEXT
 ━━━━━━━━━━━━━━    1 dirty       2 PRs        0 failing    clean 1 dirty checkout
