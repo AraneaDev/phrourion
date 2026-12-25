@@ -1,20 +1,13 @@
-use super::cache::cached;
 use crate::{
     auth::AuthAccount,
+    cache::cached,
     git::{CheckoutPreview, LocalState, PullPreview},
-    model::{Observation, ProviderKind, RemoteState, Repo, clean},
+    model::{Item, Observation, ProviderKind, RemoteState, Repo, clean},
+    problems::problems,
+    pull::PullResult,
     registry::{self, Registry},
 };
 use std::time::Instant;
-
-pub(super) const CI_FAIL_MARKERS: &[&str] = &[
-    "failure",
-    "timed_out",
-    "cancelled",
-    "action_required",
-    "error",
-    "warning",
-];
 
 // A confirmed-fresh CI failure, for attention ranking only. Deliberately
 // stricter than ci_label(): a stale or currently-errored check is not a
@@ -24,10 +17,10 @@ pub(super) fn ci_failed_confirmed(state: &RemoteState) -> bool {
     let observation = &state.ci;
     observation.supported
         && observation.error.is_none()
-        && observation.data.as_ref().is_some_and(|v| {
-            v.iter()
-                .any(|i| CI_FAIL_MARKERS.iter().any(|s| i.detail.contains(s)))
-        })
+        && observation
+            .data
+            .as_ref()
+            .is_some_and(|checks| checks.iter().any(Item::failed))
 }
 
 pub(super) fn known_count<T>(value: &Observation<Vec<T>>) -> usize {
@@ -62,6 +55,18 @@ pub(super) enum AttentionPriority {
 }
 
 impl RowState {
+    /// The job and step behind "CI failed", if they are known.
+    pub(super) fn failed_job(&self) -> Option<String> {
+        let failed = self.remote.ci.data.iter().flatten();
+        let item = failed.into_iter().find(|item| item.failed())?;
+        let failure = item.failure.as_ref()?;
+        let job = clean(failure.job.as_ref().unwrap_or(&item.title));
+        Some(match &failure.step {
+            Some(step) => format!("{job} › {}", clean(step)),
+            None => job,
+        })
+    }
+
     pub(super) fn attention(&self) -> (AttentionPriority, String) {
         use AttentionPriority::*;
         let local = self
@@ -102,6 +107,12 @@ pub(super) enum Mode {
     Add(String),
     Filter,
     Confirm(Box<PullPreview>),
+    ConfirmAll(Box<PullPlan>),
+    /// The failures of one repository with the ends of their logs.
+    Log {
+        text: Vec<String>,
+        scroll: u16,
+    },
     Checkout(String),
     ConfirmCheckout(Box<CheckoutPreview>),
     Remove(String),
@@ -163,8 +174,17 @@ impl AuthForm {
     }
 }
 
+/// What a pull of all visible repositories would do, waiting for a yes.
+pub(super) struct PullPlan {
+    pub ready: Vec<PullPreview>,
+    /// The repositories that will not be pulled.
+    pub others: Vec<PullResult>,
+    pub scroll: u16,
+}
+
 pub(super) enum PendingPreview {
     Pull(PullPreview),
+    PullAll(PullPlan),
     Checkout(CheckoutPreview),
 }
 
@@ -181,6 +201,11 @@ pub struct App {
     pub(super) auth_accounts: Vec<AuthAccount>,
     pub(super) mode: Mode,
     pub(super) action_busy: bool,
+    /// Git is writing files into a checkout, which must not be cut short.
+    pub(super) changing_checkouts: bool,
+    pub(super) quitting: bool,
+    /// A question that came up while something was being typed.
+    pub(super) waiting: Option<PendingPreview>,
 }
 
 impl App {
@@ -228,7 +253,35 @@ impl App {
             auth_accounts: data.auth_accounts,
             mode: Mode::Normal,
             action_busy: false,
+            changing_checkouts: false,
+            quitting: false,
+            waiting: None,
         }
+    }
+
+    /// Asks to quit, and says whether to do so now. Only asking again cuts a pull short.
+    pub(super) fn quit(&mut self) -> bool {
+        let now = self.quitting || !self.changing_checkouts;
+        self.quitting = true;
+        now
+    }
+
+    /// Whether what quitting was waiting for is done.
+    pub(super) fn may_leave(&self) -> bool {
+        self.quitting && !self.changing_checkouts
+    }
+
+    /// Asks a question that had to wait, once nothing is being typed or read.
+    pub(super) fn present_waiting(&mut self) {
+        if !matches!(self.mode, Mode::Normal) {
+            return;
+        }
+        self.mode = match self.waiting.take() {
+            Some(PendingPreview::Pull(preview)) => Mode::Confirm(Box::new(preview)),
+            Some(PendingPreview::PullAll(plan)) => Mode::ConfirmAll(Box::new(plan)),
+            Some(PendingPreview::Checkout(preview)) => Mode::ConfirmCheckout(Box::new(preview)),
+            None => return,
+        };
     }
 
     pub(super) fn workspace_options(&self) -> Vec<String> {
@@ -271,11 +324,37 @@ impl App {
                 previous, pending, ..
             } => match *pending {
                 Some(PendingPreview::Pull(preview)) => Mode::Confirm(Box::new(preview)),
+                Some(PendingPreview::PullAll(plan)) => Mode::ConfirmAll(Box::new(plan)),
                 Some(PendingPreview::Checkout(preview)) => Mode::ConfirmCheckout(Box::new(preview)),
                 None => *previous,
             },
             other => other,
         };
+    }
+    /// Shows why the checks of the selected repository failed, from the end of the log.
+    pub(super) fn open_log(&mut self) {
+        let Some(row) = self.current().map(|i| &self.rows[i]) else {
+            return;
+        };
+        let mut text = Vec::new();
+        for problem in problems(&row.local, &row.remote) {
+            let Some(failure) = &problem.failure else {
+                continue;
+            };
+            if !text.is_empty() {
+                text.push(String::new());
+            }
+            text.extend(problem.lines());
+            text.push(String::new());
+            match &failure.log {
+                Some(log) => text.extend(log.lines().map(clean)),
+                None => text.push("No log".into()),
+            }
+        }
+        if !text.is_empty() {
+            let scroll = u16::MAX;
+            self.mode = Mode::Log { text, scroll };
+        }
     }
     pub(super) fn visible(&self) -> Vec<usize> {
         let query = self.filter.to_lowercase();
@@ -306,6 +385,12 @@ impl App {
             )
         });
         visible
+    }
+    pub(super) fn visible_repos(&self) -> Vec<Repo> {
+        self.visible()
+            .into_iter()
+            .map(|i| self.rows[i].repo.clone())
+            .collect()
     }
     pub(super) fn current(&self) -> Option<usize> {
         self.visible().get(self.selected).copied()

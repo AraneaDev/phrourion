@@ -234,6 +234,18 @@ pub fn repos_in_workspace(registry: &Registry, workspace: Option<&str>) -> Vec<R
     }
 }
 
+/// The repositories with these names or IDs, each once and in this order.
+pub fn select(registry: &Registry, names: &[String]) -> Result<Vec<Repo>> {
+    let mut selected: Vec<Repo> = Vec::new();
+    for name in names {
+        let repo = &registry.repos[find_repo(registry, name)?];
+        if !selected.iter().any(|known| known.id == repo.id) {
+            selected.push(repo.clone());
+        }
+    }
+    Ok(selected)
+}
+
 pub fn create_workspace(config: &Path, name: &str) -> Result<()> {
     let name = valid_workspace_name(name)?.to_string();
     update(config, |registry| {

@@ -102,6 +102,13 @@ registry is large enough to need grouping.
   panel borders (Triage, Checkouts, State) are now a consistent subtle
   DarkGray instead of an unexplained mix of brighter/dimmer borders. *Shipped.*
 
+- **Pull all** — `P` and `phro pull` fast-forward several checkouts with the guards
+  of the single pull, and name the ones they skip. *Shipped.*
+- **Exact errors** — the reason of a failed check in the State tab, behind `e` and in
+  `phro problems`, for GitHub and Forgejo. *Shipped.* Still open: GitLab and Bitbucket.
+  Their adapters list the pipelines of every branch, so first only the latest one of
+  the default branch should count.
+
 ## Reliability
 
 - **Rate-limit-aware backoff for `gh api`** — detect GitHub 403/429 responses

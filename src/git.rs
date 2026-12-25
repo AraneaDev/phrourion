@@ -5,10 +5,37 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
     path::Path,
+    time::Duration,
 };
+
+/// How long an action on several repositories waits for one that is busy, usually
+/// with the background fetch of a running dashboard.
+const BUSY_WAIT: Duration = Duration::from_secs(10);
+
+/// A guard that refused, as opposed to Git or the network failing.
+#[derive(Debug)]
+struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+fn refuse<T>(reason: impl Into<String>) -> Result<T> {
+    Err(Refused(reason.into()).into())
+}
 
 pub async fn run(path: &Path, args: &[&str]) -> Result<String> {
     command::run("git", args, path).await
+}
+
+/// Git writing files into a checkout. Stopping it halfway leaves the checkout in
+/// pieces, so it gets the time that large files and filters need.
+async fn write(path: &Path, args: &[&str]) -> Result<String> {
+    command::run_within(Duration::from_secs(30 * 60), "git", args, path).await
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,7 +164,7 @@ async fn identity(repo: &Repo) -> Result<()> {
     let url = run(&repo.path, &["remote", "get-url", &repo.remote]).await?;
     let current = registry::parse_remote(&url, Some(repo.identity.kind.clone()))?;
     if current != repo.identity {
-        bail!("Remote identity changed; remove and re-add this checkout");
+        return refuse("Remote identity changed; remove and re-add this checkout");
     }
     Ok(())
 }
@@ -155,6 +182,10 @@ impl Drop for RepoLock {
 }
 
 async fn lock(repo: &Repo) -> Result<RepoLock> {
+    lock_within(repo, Duration::ZERO).await
+}
+
+async fn lock_within(repo: &Repo, wait: Duration) -> Result<RepoLock> {
     let common = run(&repo.path, &["rev-parse", "--git-common-dir"]).await?;
     let file = OpenOptions::new()
         .create(true)
@@ -162,8 +193,13 @@ async fn lock(repo: &Repo) -> Result<RepoLock> {
         .read(true)
         .write(true)
         .open(repo.path.join(common).join("phrourion.lock"))?;
-    file.try_lock_exclusive()
-        .context("Another Phrourion action is using this repository")?;
+    let deadline = tokio::time::Instant::now() + wait;
+    while let Err(error) = file.try_lock_exclusive() {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(error).context("Another Phrourion action is using this repository");
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     Ok(RepoLock(file))
 }
 
@@ -185,19 +221,19 @@ pub struct PullPreview {
 
 fn eligible(s: &LocalState) -> Result<()> {
     if s.dirty() {
-        bail!("Working tree has uncommitted or untracked changes");
+        return refuse("Working tree has uncommitted or untracked changes");
     }
     if s.operation {
-        bail!("A Git operation is in progress");
+        return refuse("A Git operation is in progress");
     }
     if s.branch == "(detached)" || s.branch.is_empty() {
-        bail!("HEAD is detached");
+        return refuse("HEAD is detached");
     }
     if s.upstream.is_empty() {
-        bail!("Current branch has no upstream");
+        return refuse("Current branch has no upstream");
     }
     if s.ahead > 0 && s.behind > 0 {
-        bail!("Branch has diverged; fast-forward is impossible");
+        return refuse("Branch has diverged; fast-forward is impossible");
     }
     Ok(())
 }
@@ -221,16 +257,45 @@ async fn tracking(repo: &Repo, branch: &str) -> Result<(String, String)> {
     )
     .await?;
     if remote != repo.remote {
-        bail!(
+        return refuse(format!(
             "Branch upstream uses {remote}, but registered remote is {}",
             repo.remote
-        );
+        ));
     }
     Ok((remote, reference))
 }
 
+/// What a pull would do to one of several repositories.
+#[derive(Clone, Debug)]
+pub enum Prepared {
+    Ready(Box<PullPreview>),
+    UpToDate,
+    Skipped(String),
+}
+
 pub async fn preview(repo: &Repo) -> Result<PullPreview> {
-    let _lock = lock(repo).await?;
+    match incoming(repo, Duration::ZERO).await? {
+        Some(preview) => Ok(preview),
+        None => bail!("No incoming commits; checkout needs no pull"),
+    }
+}
+
+/// Like `preview`, but tells a refusal and a current checkout apart from a failure.
+pub async fn prepare(repo: &Repo) -> Result<Prepared> {
+    match incoming(repo, BUSY_WAIT).await {
+        Ok(Some(preview)) => Ok(Prepared::Ready(Box::new(preview))),
+        Ok(None) => Ok(Prepared::UpToDate),
+        Err(error) if error.is::<Refused>() => Ok(Prepared::Skipped(error.to_string())),
+        Err(error) => Err(error),
+    }
+}
+
+/// Fetches, and previews the pull unless nothing is incoming.
+async fn incoming(repo: &Repo, wait: Duration) -> Result<Option<PullPreview>> {
+    if repo.remote.is_empty() {
+        return refuse("No remote");
+    }
+    let _lock = lock_within(repo, wait).await?;
     identity(repo).await?;
     let initial = snapshot(repo).await?;
     eligible(&initial)?;
@@ -239,23 +304,28 @@ pub async fn preview(repo: &Repo) -> Result<PullPreview> {
     let before = snapshot(repo).await?;
     eligible(&before)?;
     if changed_during_fetch(&initial, &before) {
-        bail!("Checkout changed during fetch; try again");
+        return refuse("Checkout changed during fetch; try again");
     }
-    if before.behind == 0 {
-        bail!("No incoming commits; checkout needs no pull");
-    }
+    // Git does not say how far a branch is behind an upstream that was deleted.
     let target = run(
         &repo.path,
         &["rev-parse", "--verify", "@{upstream}^{commit}"],
     )
-    .await?;
-    Ok(PullPreview {
+    .await;
+    if before.behind == 0 {
+        return match target {
+            Ok(_) => Ok(None),
+            Err(_) => refuse("The upstream branch is gone"),
+        };
+    }
+    let target = target?;
+    Ok(Some(PullPreview {
         repo: repo.clone(),
         before,
         target,
         tracking_remote,
         tracking_ref,
-    })
+    }))
 }
 
 #[derive(Clone, Debug)]
@@ -333,7 +403,7 @@ pub async fn checkout_apply(preview: &CheckoutPreview) -> Result<String> {
     if has_local_branch(&current, &preview.branch) {
         bail!("Local branch {} already exists", preview.branch);
     }
-    run(
+    write(
         &repo.path,
         &["checkout", "-b", &preview.branch, &preview.target],
     )
@@ -347,9 +417,40 @@ pub async fn checkout_apply(preview: &CheckoutPreview) -> Result<String> {
     ))
 }
 
+/// What a pull did to one of several repositories.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Applied {
+    Pulled { from: String, to: String },
+    Skipped(String),
+}
+
 pub async fn apply(preview: &PullPreview) -> Result<String> {
+    let (after, output) = fast_forward(preview, Duration::ZERO).await?;
+    Ok(format!(
+        "{}\n{} -> {}\n{}",
+        preview.repo.path.display(),
+        preview.before.head,
+        after,
+        output
+    ))
+}
+
+/// Like `apply`, but tells a refusal apart from a failure.
+pub async fn apply_checked(preview: &PullPreview) -> Result<Applied> {
+    match fast_forward(preview, BUSY_WAIT).await {
+        Ok((to, _)) => Ok(Applied::Pulled {
+            from: preview.before.head.clone(),
+            to,
+        }),
+        Err(error) if error.is::<Refused>() => Ok(Applied::Skipped(error.to_string())),
+        Err(error) => Err(error),
+    }
+}
+
+/// Moves the checkout to the previewed commit. Returns the new commit and Git's output.
+async fn fast_forward(preview: &PullPreview, wait: Duration) -> Result<(String, String)> {
     let repo = &preview.repo;
-    let _lock = lock(repo).await?;
+    let _lock = lock_within(repo, wait).await?;
     identity(repo).await?;
     let current = snapshot(repo).await?;
     eligible(&current)?;
@@ -361,7 +462,7 @@ pub async fn apply(preview: &PullPreview) -> Result<String> {
                 preview.tracking_ref.clone(),
             )
     {
-        bail!("Checkout changed since preview; request a new pull preview");
+        return refuse("Checkout changed since preview; request a new pull preview");
     }
     let upstream = run(
         &repo.path,
@@ -369,9 +470,9 @@ pub async fn apply(preview: &PullPreview) -> Result<String> {
     )
     .await?;
     if upstream != preview.target {
-        bail!("Upstream changed since preview; try again");
+        return refuse("Upstream changed since preview; try again");
     }
-    let output = run(
+    let output = write(
         &repo.path,
         &[
             "-c",
@@ -384,13 +485,7 @@ pub async fn apply(preview: &PullPreview) -> Result<String> {
     )
     .await?;
     let after = run(&repo.path, &["rev-parse", "HEAD"]).await?;
-    Ok(format!(
-        "{}\n{} -> {}\n{}",
-        repo.path.display(),
-        preview.before.head,
-        after,
-        output
-    ))
+    Ok((after, output))
 }
 
 #[cfg(test)]

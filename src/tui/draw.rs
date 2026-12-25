@@ -1,17 +1,18 @@
 use super::theme::THEME;
 use super::{
-    app::{
-        App, AttentionPriority, AuthField, CI_FAIL_MARKERS, Mode, RowState, ci_failed_confirmed,
-        known_count,
-    },
-    cache::CACHE_PLACEHOLDER,
+    app::{App, AttentionPriority, AuthField, Mode, RowState, ci_failed_confirmed, known_count},
     keys,
     layout::{
         DashboardLayout, FOOTER_ROWS, Figures, Workspaces, band_rows, dashboard_layout,
         scroll_thumb, shares, strip_window,
     },
 };
-use crate::model::{Observation, RemoteState, clean};
+use crate::{
+    cache::CACHE_PLACEHOLDER,
+    model::{Observation, RemoteState, clean},
+    problems::{Kind, problems},
+    pull::{self, Outcome, PullResult},
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -266,9 +267,7 @@ pub(super) fn ci_label(state: &RemoteState) -> String {
     if v.is_empty() {
         return "absent".into();
     }
-    if v.iter()
-        .any(|i| CI_FAIL_MARKERS.iter().any(|s| i.detail.contains(s)))
-    {
+    if v.iter().any(|item| item.failed()) {
         return "fail".into();
     }
     if v.iter()
@@ -291,10 +290,10 @@ pub(super) fn ci_label(state: &RemoteState) -> String {
 
 /// The outcome of a check or workflow run, whose detail starts with "status conclusion".
 fn check_color(item: &crate::model::Item) -> Color {
-    let words = item.detail.split_whitespace().take(2).collect::<Vec<_>>();
-    if words.iter().any(|word| CI_FAIL_MARKERS.contains(word)) {
+    let mut words = item.detail.split_whitespace().take(2);
+    if item.failed() {
         THEME.error
-    } else if words.iter().any(|word| CI_RUNNING_MARKERS.contains(word)) {
+    } else if words.any(|word| CI_RUNNING_MARKERS.contains(&word)) {
         THEME.warning
     } else {
         THEME.accent
@@ -350,6 +349,10 @@ const HELP_COLUMN_GAP: u16 = 3;
 const HELP_TWO_COLUMN_MIN_WIDTH: u16 = 96;
 
 pub(super) fn help_rect(area: Rect, content_height: u16) -> Rect {
+    dialog_rect(area, HELP_MAX_WIDTH, content_height)
+}
+
+fn dialog_rect(area: Rect, max_width: u16, content_height: u16) -> Rect {
     let available_width = if area.width > 2 {
         area.width - 2
     } else {
@@ -360,7 +363,7 @@ pub(super) fn help_rect(area: Rect, content_height: u16) -> Rect {
     } else {
         area.height
     };
-    let width = HELP_MAX_WIDTH.min(available_width);
+    let width = max_width.min(available_width);
     let height = content_height.saturating_add(3).min(available_height);
     Rect::new(
         area.x + area.width.saturating_sub(width) / 2,
@@ -604,6 +607,125 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
     frame.render_widget(
         Paragraph::new(controls).alignment(Alignment::Center),
         vertical[1],
+    );
+}
+
+/// Draws text in a bordered dialog in the middle of the screen, with its keys below it.
+/// Returns the scroll position brought back within the text.
+fn draw_text_dialog(
+    frame: &mut Frame,
+    title: &str,
+    lines: Vec<Line<'static>>,
+    controls: &str,
+    max_width: u16,
+    scroll: u16,
+) -> u16 {
+    let width = dialog_rect(frame.area(), max_width, 0).width;
+    let pad = 2.min(width.saturating_sub(2) / 8);
+    let height = wrapped_line_count(&lines, width.saturating_sub(2 + 2 * pad));
+    let area = dialog_rect(frame.area(), max_width, height.saturating_add(1));
+    if area.height < 3 || area.width < 3 {
+        return 0;
+    }
+    let panel = Block::bordered()
+        .title(format!(" {title} "))
+        .title_style(
+            Style::default()
+                .fg(THEME.accent)
+                .add_modifier(Modifier::BOLD),
+        )
+        .title_alignment(Alignment::Center)
+        .style(pane_style())
+        .border_style(Style::default().fg(THEME.ruled));
+    let inner = panel
+        .inner(area)
+        .inner(ratatui::layout::Margin::new(pad, 0));
+    frame.render_widget(Clear, area);
+    frame.render_widget(panel, area);
+    let [body, last] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
+    let furthest = height.saturating_sub(body.height);
+    let scroll = scroll.min(furthest);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((scroll, 0)),
+        body,
+    );
+    let more = if furthest > 0 {
+        " · ↑/↓ scroll"
+    } else {
+        ""
+    };
+    frame.render_widget(
+        Paragraph::new(Line::styled(
+            format!("{controls}{more}"),
+            Style::default().fg(THEME.accent),
+        ))
+        .alignment(Alignment::Center),
+        last,
+    );
+    scroll
+}
+
+fn draw_pull_plan(frame: &mut Frame, app: &mut App) {
+    let Mode::ConfirmAll(plan) = &mut app.mode else {
+        return;
+    };
+    let count = plan.ready.len();
+    let title = format!(
+        "Pull {count} repositor{}?",
+        if count == 1 { "y" } else { "ies" }
+    );
+    let entry = |name: &str, detail: String, color: Color| {
+        Line::from(vec![
+            Span::styled("● ", Style::default().fg(color)),
+            Span::styled(clean(name), Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(format!("  {detail}")),
+        ])
+    };
+    let mut lines: Vec<_> = plan
+        .ready
+        .iter()
+        .map(|preview| {
+            let branch = clean(&preview.before.branch);
+            let detail = format!("{} on {branch}", pull::commits(preview.before.behind));
+            entry(&preview.repo.name, detail, THEME.accent)
+        })
+        .collect();
+    let current = |result: &&PullResult| result.outcome == Outcome::UpToDate;
+    let up_to_date = plan.others.iter().filter(current).count();
+    if plan.others.len() > up_to_date {
+        lines.push(Line::default());
+        lines.push(Line::styled("Not pulled", heading_style()));
+        lines.extend(plan.others.iter().filter(|r| !current(r)).map(|result| {
+            let color = match result.outcome {
+                Outcome::Failed { .. } => THEME.error,
+                _ => THEME.warning,
+            };
+            entry(&result.name, result.describe().1, color)
+        }));
+    }
+    if up_to_date > 0 {
+        lines.push(Line::default());
+        lines.push(Line::styled(format!("{up_to_date} up to date"), quiet()));
+    }
+    let controls = "y pull · n cancel";
+    plan.scroll = draw_text_dialog(frame, &title, lines, controls, HELP_MAX_WIDTH, plan.scroll);
+}
+
+fn draw_log(frame: &mut Frame, app: &mut App) {
+    let Mode::Log { text, scroll } = &mut app.mode else {
+        return;
+    };
+    let lines = text.iter().map(|line| Line::from(line.clone())).collect();
+    // Logs have long lines, so this takes the width there is.
+    *scroll = draw_text_dialog(
+        frame,
+        "Failed checks",
+        lines,
+        "Esc close",
+        u16::MAX,
+        *scroll,
     );
 }
 
@@ -1034,6 +1156,8 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
     let narrow = area.width < 110;
     struct RowText {
         name: String,
+        /// The job behind a failed check, shown when there is room.
+        failed_job: Option<String>,
         attention: String,
         attention_color: Color,
         branch: String,
@@ -1087,6 +1211,7 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
             let (attention_priority, attention) = r.attention();
             RowText {
                 name: clean(&r.repo.name),
+                failed_job: r.failed_job().filter(|_| attention == "CI failed"),
                 attention,
                 attention_color: attention_priority_color(attention_priority),
                 branch,
@@ -1168,6 +1293,20 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
         Constraint::Length(name) => (name, rest.saturating_sub(name)),
         _ => (rest, 0),
     };
+    // What a long branch does not need tells which job failed.
+    let branch_width = column_width("BRANCH", |r| &r.branch).min(30);
+    let spare = branch_columns.saturating_sub(branch_width);
+    let detail_width = row_texts
+        .iter()
+        .filter_map(|r| r.failed_job.as_ref())
+        .map(|job| Span::raw(format!("CI failed · {job}")).width() as u16)
+        .max()
+        .map_or(0, |wanted| {
+            wanted.saturating_sub(attention_width).min(spare)
+        });
+    let detail_width = if detail_width < 12 { 0 } else { detail_width };
+    let branch_columns = branch_columns - detail_width;
+    widths[1] = Constraint::Length(attention_width + detail_width);
     widths.extend(fixed.into_iter().map(Constraint::Length));
 
     let rows = row_texts.into_iter().enumerate().map(|(index, r)| {
@@ -1195,7 +1334,14 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
                     name_style,
                 ),
             ])),
-            Cell::from(r.attention).style(tone(r.attention_color)),
+            Cell::from(match r.failed_job.filter(|_| detail_width > 0) {
+                Some(job) => fit(
+                    &format!("{} · {job}", r.attention),
+                    (attention_width + detail_width).into(),
+                ),
+                None => r.attention,
+            })
+            .style(tone(r.attention_color)),
         ];
         // A calm row has nothing to say, so its state stays in the background.
         let state = if r.tone == THEME.accent {
@@ -1323,6 +1469,35 @@ const TABS: [&str; 6] = [
     "5 Releases",
     "6 Actions",
 ];
+
+/// The problems of the repository, for the top of the State tab.
+fn problem_lines(row: &RowState) -> Vec<Line<'static>> {
+    // Problems of Git itself follow with the local state.
+    let found: Vec<_> = problems(&row.local, &row.remote)
+        .into_iter()
+        .filter(|problem| problem.kind != Kind::LocalError)
+        .collect();
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let logs = found.iter().any(|problem| problem.failure.is_some());
+    let hint = if logs { "  e shows the log" } else { "" };
+    let mut lines = vec![Line::from(vec![
+        Span::styled("Problems", heading_style()),
+        Span::styled(hint, quiet()),
+    ])];
+    for problem in found {
+        let mut told = problem.lines().into_iter();
+        lines.extend(told.next().map(|heading| {
+            Line::from(vec![
+                Span::styled("● ", Style::default().fg(THEME.error)),
+                Span::raw(heading),
+            ])
+        }));
+        lines.extend(told.map(Line::from));
+    }
+    lines
+}
 
 fn tab_lines(app: &App, row: &RowState) -> Vec<Line<'static>> {
     let error = |text: &str| Line::styled(clean(text), Style::default().fg(THEME.error));
@@ -1508,6 +1683,10 @@ fn draw_cards(frame: &mut Frame, app: &App, row: &RowState, area: Rect, layout: 
     if !beside {
         lines = join_sections(vec![repository_facts(row), lines]);
     }
+    if app.tab == 0 {
+        // First, so that they show without scrolling on a small screen.
+        lines = join_sections(vec![problem_lines(row), lines]);
+    }
     draw_card_text(frame, lines, app.scroll, ", PageDown scrolls", parts[1]);
 }
 
@@ -1600,6 +1779,8 @@ fn prompt_line(app: &App) -> Option<Line<'static>> {
             ),
             warning,
         ),
+        Mode::ConfirmAll(_) => ("Pull the listed repositories? y / n".into(), warning),
+        Mode::Log { .. } => ("Esc close / Up Down PageUp PageDown scroll".into(), accent),
         Mode::Checkout(s) => (
             format!(
                 "Checkout PR number: {}  [Enter preview / Esc cancel]",
@@ -1625,6 +1806,10 @@ fn prompt_line(app: &App) -> Option<Line<'static>> {
             accent,
         ),
         Mode::Help { .. } => (keys::help_close_hint(), accent),
+        Mode::Normal if app.quitting => (
+            "Quitting when the pull is done; press q again to stop it now".into(),
+            warning,
+        ),
         Mode::Normal if app.action_busy => (
             format!(
                 "{} action running... monitoring remains available",
@@ -1767,4 +1952,6 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     draw_help_modal(frame, app);
     draw_accounts_modal(frame, app);
+    draw_pull_plan(frame, app);
+    draw_log(frame, app);
 }

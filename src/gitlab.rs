@@ -133,6 +133,7 @@ pub(crate) fn map_branches(value: &Value) -> Result<Vec<Item>> {
                 .map(clean)
                 .filter(|id| !id.is_empty())
                 .unwrap_or_else(|| "?".into()),
+            ..Default::default()
         })
         .collect())
 }
@@ -180,6 +181,7 @@ fn merge_request_item(value: &Value) -> Item {
                 "open"
             },
         ),
+        ..Default::default()
     }
 }
 
@@ -312,6 +314,7 @@ pub(crate) fn map_issues(value: &Value, issue_labels: &[String]) -> Result<Vec<I
             title: format!("#{} {}", identifier(issue, "iid"), text(issue, "title")),
             url: text(issue, "web_url"),
             detail: labels(issue).join(", "),
+            ..Default::default()
         })
         .collect())
 }
@@ -323,6 +326,7 @@ pub(crate) fn map_releases(value: &Value) -> Result<Vec<Item>> {
             title: text(release, "tag_name"),
             url: text(&release["_links"], "self"),
             detail: format!("published {}", text(release, "released_at")),
+            ..Default::default()
         })
         .collect())
 }
@@ -339,6 +343,7 @@ pub(crate) fn map_pipelines(value: &Value) -> Result<Vec<Item>> {
                 text(pipeline, "ref"),
                 optional_text(pipeline, "sha", "?")
             ),
+            ..Default::default()
         })
         .collect())
 }

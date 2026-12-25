@@ -2,16 +2,21 @@
 pub mod auth;
 #[allow(dead_code)]
 pub mod bitbucket;
+pub(crate) mod cache;
 pub mod command;
+pub mod failure;
 pub mod forgejo;
 pub mod git;
 #[allow(dead_code)]
 pub mod gitlab;
 pub mod model;
+pub mod problems;
 pub mod provider;
 #[allow(dead_code)]
 pub(crate) mod provider_http;
+pub mod pull;
 pub mod registry;
+pub mod remote;
 pub mod terminal;
 pub mod tui;
 

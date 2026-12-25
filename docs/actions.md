@@ -28,6 +28,18 @@ working tree is clean and no local branch already has the target name; it fetche
 GitHub's `refs/pull/<number>/head` and creates a new local branch (`pr/<number>`)
 from it. Phrourion never stashes changes, resets, rebases, or resolves conflicts.
 
+Press `P` to pull every repository in view; the filter and the workspace count.
+Phrourion fetches them all, then lists what it will pull and what it leaves alone,
+with the reason, and asks once. The same rules apply to every repository, and a
+failure in one does not stop the others. The Actions tab keeps the result.
+
+Quitting during a pull waits until Git is done, so no checkout is left half updated.
+Press `q` again to stop it anyway.
+
+Press `e` on a repository whose checks failed to read the errors and the end of each
+log. `Esc` closes the view. The [dashboard guide](./dashboard.md#why-a-check-failed)
+explains where the text comes from.
+
 The footer keeps the startup guidance compact: `? help`, `Enter details`, `/
 filter`, `r refresh` and `q quit`. Press `?` or `F1` for the complete, contextual
 keyboard reference; `F1` also opens it from input and confirmation prompts.
@@ -44,8 +56,10 @@ are the dashboard’s main shortcuts:
 | Details | `h` / `l`, Left / Right | Previous / next detail tab |
 | Details | `Tab` / `Shift-Tab`, `1`–`6` | Change detail tab |
 | Details | PageUp / PageDown, `Esc` | Scroll or reset details |
-| Repository | `a`, `d`, `c`, `p` | Add, remove, check out a PR, or pull |
+| Repository | `a`, `d`, `c` | Add, remove, or check out a PR |
+| Repository | `p` / `P` | Pull selected / all repositories in view |
 | Repository | `r` / `R` | Refresh selected / all repositories |
+| Repository | `e` | Show check errors and the end of the log |
 | Repository | `o`, `t`, `/` | Open remote, open terminal, or filter |
 | Accounts | `s` | Open provider account setup |
 | Workspaces | `w`, `n`, `m` / `u` | Select, create, add, or remove membership |
@@ -89,3 +103,43 @@ phro open-terminal phrourion
 `phro list` includes workspace memberships. Workspace changes are stored in the
 user registry alongside repository entries; deleting a workspace never deletes
 a checkout.
+
+## Pull from the command line
+
+```bash
+phro pull phrourion minos          # these repositories
+phro pull --workspace AraneaDev    # every enabled repository of a workspace
+phro pull --all --dry-run          # fetch and report, change no branch
+phro pull --all --json             # for scripts
+```
+
+The command does not ask first. It follows the same rules as the dashboard, so a
+checkout with local changes is skipped and named. It exits with 1 when a
+repository failed, and with 0 when repositories were only skipped.
+
+## List problems from the command line
+
+```bash
+phro problems                         # every enabled repository
+phro problems theseus                 # one repository, with the end of the log
+phro problems --workspace AraneaDev
+phro problems --json                  # for scripts and agents, with the logs
+```
+
+It lists conflicts, diverged branches, failed checks and release workflows, and
+errors of Git or the provider. Local changes, unpushed commits and incoming commits
+are not problems.
+
+```text
+aranea-marketplace
+  validate failed at Run npm test
+    Error: a tagged pin requires a replacement tag
+    src/bump-pins.ts:40
+    https://github.com/…
+```
+
+Failed pipelines on GitLab and Bitbucket are not recognised yet; the command says so
+when one of the repositories is there.
+
+It exits with 0 when it could check everything, also when it found problems, and
+with 1 when Git or a provider gave an error.

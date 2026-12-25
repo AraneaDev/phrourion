@@ -1,14 +1,16 @@
 use super::{
-    app::{App, AttentionPriority, AuthField, Mode, PendingPreview, RowState},
-    cache::save_cache,
+    app::{App, AttentionPriority, AuthField, Mode, PendingPreview, PullPlan, RowState},
     draw::draw,
     path_input,
 };
 use crate::{
     auth::{self, AuthAccount, CredentialStore, KeyringCredentialStore},
-    git::{self, CheckoutPreview, LocalState, PullPreview},
-    model::{Observation, ProviderKind, RemoteState, clean},
-    provider, registry,
+    cache::save_cache,
+    git::{self, CheckoutPreview, LocalState, Prepared, PullPreview},
+    model::{Observation, ProviderKind, RemoteState, Repo, clean},
+    provider,
+    pull::{self, PullResult},
+    registry, remote,
 };
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -31,6 +33,8 @@ pub(super) enum Message {
     BackgroundFetched(String, Result<()>),
     Preview(Box<Result<PullPreview>>),
     CheckoutPreview(Box<Result<CheckoutPreview>>),
+    PreparedAll(Vec<(Repo, Result<Prepared>)>),
+    PulledAll(Vec<PullResult>),
     Action(Result<String>),
     Added(Result<()>),
 }
@@ -167,7 +171,7 @@ pub(super) fn help_action(key: KeyEvent) -> HelpAction {
 
 fn key_context(mode: &Mode) -> KeyContext {
     match mode {
-        Mode::Normal => KeyContext::Dashboard,
+        Mode::Normal | Mode::Log { .. } => KeyContext::Dashboard,
         Mode::Add(_)
         | Mode::Filter
         | Mode::Checkout(_)
@@ -176,7 +180,9 @@ fn key_context(mode: &Mode) -> KeyContext {
         | Mode::AddWorkspace(_)
         | Mode::RemoveWorkspace(_)
         | Mode::Accounts(_) => KeyContext::TextInput,
-        Mode::Confirm(_) | Mode::ConfirmCheckout(_) | Mode::Remove(_) => KeyContext::Confirmation,
+        Mode::Confirm(_) | Mode::ConfirmAll(_) | Mode::ConfirmCheckout(_) | Mode::Remove(_) => {
+            KeyContext::Confirmation
+        }
         Mode::Help { .. } => KeyContext::Help,
     }
 }
@@ -208,6 +214,17 @@ fn apply_help_action(app: &mut App, action: HelpAction) {
     }
 }
 
+/// Scrolls a dialog. Drawing it brings the position back within its text.
+fn scroll_by_key(scroll: &mut u16, key: KeyEvent) {
+    *scroll = match key.code {
+        KeyCode::Down | KeyCode::Char('j') => scroll.saturating_add(1),
+        KeyCode::Up | KeyCode::Char('k') => scroll.saturating_sub(1),
+        KeyCode::PageDown => scroll.saturating_add(8),
+        KeyCode::PageUp => scroll.saturating_sub(8),
+        _ => *scroll,
+    };
+}
+
 pub(super) fn apply_preview_message(app: &mut App, message: Message) {
     app.action_busy = false;
     match message {
@@ -219,8 +236,34 @@ pub(super) fn apply_preview_message(app: &mut App, message: Message) {
             Ok(preview) => present_preview(app, PendingPreview::Checkout(preview)),
             Err(error) => app.record(error),
         },
+        Message::PreparedAll(prepared) => {
+            let mut ready = Vec::new();
+            let mut others = Vec::new();
+            for (repo, prepared) in prepared {
+                match prepared {
+                    Ok(Prepared::Ready(preview)) => ready.push(*preview),
+                    other => others.push(PullResult::prepared(&repo, &other)),
+                }
+            }
+            if ready.is_empty() {
+                app.record(pull::report(&others));
+            } else {
+                let plan = PullPlan {
+                    ready,
+                    others,
+                    scroll: 0,
+                };
+                present_preview(app, PendingPreview::PullAll(plan));
+            }
+        }
         _ => unreachable!("only preview messages belong here"),
     }
+}
+
+/// Enter opens tabs in the dashboard, so it does not count for a pull of everything:
+/// the question can appear just as it is pressed.
+pub(super) fn accepts_pull_all(key: KeyEvent) -> bool {
+    key.code == KeyCode::Char('y')
 }
 
 fn present_preview(app: &mut App, preview: PendingPreview) {
@@ -228,10 +271,8 @@ fn present_preview(app: &mut App, preview: PendingPreview) {
         **pending = Some(preview);
         return;
     }
-    app.mode = match preview {
-        PendingPreview::Pull(preview) => Mode::Confirm(Box::new(preview)),
-        PendingPreview::Checkout(preview) => Mode::ConfirmCheckout(Box::new(preview)),
-    };
+    app.waiting = Some(preview);
+    app.present_waiting();
 }
 
 // A remote fetch is "failed" for backoff purposes if any of the three
@@ -333,11 +374,12 @@ pub(super) async fn event_loop(
             if Instant::now() >= row.next_remote && !row.remote_busy {
                 row.remote_busy = true;
                 let repo = row.repo.clone();
+                let previous = row.remote.clone();
                 let tx = tx.clone();
                 let semaphore = semaphore.clone();
                 tasks.spawn(async move {
                     let _permit = semaphore.acquire().await.unwrap();
-                    let state = provider::adapter(&repo.identity.kind).snapshot(&repo).await;
+                    let state = remote::observe(&repo, &previous).await;
                     let _ = tx.send(Message::Remote(repo.id, Box::new(state)));
                 });
             }
@@ -434,7 +476,18 @@ pub(super) async fn event_loop(
                 Message::CheckoutPreview(result) => {
                     apply_preview_message(app, Message::CheckoutPreview(result));
                 }
+                Message::PreparedAll(prepared) => {
+                    apply_preview_message(app, Message::PreparedAll(prepared));
+                    last_local = Instant::now() - Duration::from_secs(5);
+                }
+                Message::PulledAll(results) => {
+                    app.changing_checkouts = false;
+                    app.action_busy = false;
+                    app.record(pull::report(&results));
+                    last_local = Instant::now() - Duration::from_secs(5);
+                }
                 Message::Action(result) => {
+                    app.changing_checkouts = false;
                     app.action_busy = false;
                     app.record(match result {
                         Ok(s) => s,
@@ -454,6 +507,10 @@ pub(super) async fn event_loop(
                 }
             }
         }
+        if app.may_leave() {
+            break;
+        }
+        app.present_waiting();
         app.selected = app.selected.min(app.visible().len().saturating_sub(1));
         terminal.draw(|f| draw(f, app))?;
         if event::poll(Duration::from_millis(50))?
@@ -463,7 +520,10 @@ pub(super) async fn event_loop(
                 continue;
             }
             if is_quit_hotkey(&key) {
-                break;
+                if app.quit() {
+                    break;
+                }
+                continue;
             }
             match dispatch_for(key, key_context(&app.mode)) {
                 Dispatch::OpenHelp => {
@@ -708,6 +768,7 @@ pub(super) async fn event_loop(
                         let preview = preview.clone();
                         let tx = tx.clone();
                         app.mode = Mode::Normal;
+                        app.changing_checkouts = true;
                         app.action_busy = true;
                         tasks.spawn(async move {
                             let _ = tx.send(Message::Action(git::apply(&preview).await));
@@ -715,6 +776,28 @@ pub(super) async fn event_loop(
                     }
                     KeyCode::Esc | KeyCode::Char('n') => app.mode = Mode::Normal,
                     _ => {}
+                },
+                Mode::ConfirmAll(plan) => match key.code {
+                    _ if accepts_pull_all(key) => {
+                        let ready = std::mem::take(&mut plan.ready);
+                        // Kept for the report, which names the skipped ones too.
+                        let others = std::mem::take(&mut plan.others);
+                        let tx = tx.clone();
+                        app.mode = Mode::Normal;
+                        app.changing_checkouts = true;
+                        app.action_busy = true;
+                        tasks.spawn(async move {
+                            let mut results = pull::apply_all(ready).await;
+                            results.extend(others);
+                            let _ = tx.send(Message::PulledAll(results));
+                        });
+                    }
+                    KeyCode::Esc | KeyCode::Char('n') => app.mode = Mode::Normal,
+                    _ => scroll_by_key(&mut plan.scroll, key),
+                },
+                Mode::Log { scroll, .. } => match key.code {
+                    KeyCode::Esc | KeyCode::Char('e' | 'q') => app.mode = Mode::Normal,
+                    _ => scroll_by_key(scroll, key),
                 },
                 Mode::Checkout(input) => match key.code {
                     KeyCode::Esc => app.mode = Mode::Normal,
@@ -749,6 +832,7 @@ pub(super) async fn event_loop(
                         let preview = preview.clone();
                         let tx = tx.clone();
                         app.mode = Mode::Normal;
+                        app.changing_checkouts = true;
                         app.action_busy = true;
                         tasks.spawn(async move {
                             let _ = tx.send(Message::Action(git::checkout_apply(&preview).await));
@@ -772,7 +856,9 @@ pub(super) async fn event_loop(
                 Mode::Help { .. } => {}
                 Mode::Normal => match key.code {
                     KeyCode::Char('q') => {
-                        break;
+                        if app.quit() {
+                            break;
+                        }
                     }
                     KeyCode::Down | KeyCode::Char('j') => {
                         app.selected =
@@ -828,6 +914,18 @@ pub(super) async fn event_loop(
                             tasks.spawn(async move {
                                 let _ =
                                     tx.send(Message::Preview(Box::new(git::preview(&repo).await)));
+                            });
+                        }
+                    }
+                    KeyCode::Char('e') => app.open_log(),
+                    KeyCode::Char('P') if !app.action_busy => {
+                        let repos = app.visible_repos();
+                        if !repos.is_empty() {
+                            let tx = tx.clone();
+                            app.action_busy = true;
+                            tasks.spawn(async move {
+                                let prepared = pull::prepare_all(repos).await;
+                                let _ = tx.send(Message::PreparedAll(prepared));
                             });
                         }
                     }

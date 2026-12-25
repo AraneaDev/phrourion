@@ -1,5 +1,4 @@
 mod app;
-mod cache;
 #[path = "kit/colours.rs"]
 mod colours;
 mod draw;
@@ -29,7 +28,6 @@ mod tests {
     use super::*;
     use super::{
         app::{AttentionPriority, known_count},
-        cache::CACHE_PLACEHOLDER,
         draw::{
             CellState, action_message, animation_frame, attention_priority_color, cell_state,
             ci_color, ci_label, count, count_color, count_color_combined, health_bar, health_glyph,
@@ -37,14 +35,15 @@ mod tests {
         },
         event_loop::{
             Dispatch, HelpAction, KeyContext, Message, TabDirection, accepts_confirmation,
-            apply_preview_message, dispatch_for, entered_notice_tier, help_action, is_press,
-            is_quit_hotkey, next_failure_count, next_tab, notify_script, opens_help,
-            remote_backoff, remote_failed, tab_direction,
+            accepts_pull_all, apply_preview_message, dispatch_for, entered_notice_tier,
+            help_action, is_press, is_quit_hotkey, next_failure_count, next_tab, notify_script,
+            opens_help, remote_backoff, remote_failed, tab_direction,
         },
     };
     use crate::{
-        git::{CheckoutPreview, LocalState, PullPreview},
-        model::{Observation, RemoteState, Repo},
+        cache::CACHE_PLACEHOLDER,
+        git::{CheckoutPreview, LocalState, Prepared, PullPreview},
+        model::{Failure, FailureSource, Item, Observation, RemoteState, Repo},
         registry::Registry,
     };
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -1006,6 +1005,7 @@ mod tests {
             title: "T1".into(),
             detail: "D1".into(),
             url: "U1".into(),
+            ..Default::default()
         }]);
         let rendered = text(items("Widgets", &with_item));
         assert!(rendered.contains("T1"));
@@ -1195,6 +1195,251 @@ mod tests {
         app
     }
 
+    fn named_row(name: &str, behind: usize) -> RowState {
+        let mut row = test_row(LocalState {
+            upstream: "origin/main".into(),
+            behind,
+            ..LocalState::default()
+        });
+        row.repo.id = name.into();
+        row.repo.name = name.into();
+        row
+    }
+
+    fn prepared_all() -> Message {
+        let ready = |name: &str, behind| {
+            let row = named_row(name, behind);
+            let mut preview = pull_preview("abc123");
+            preview.repo = row.repo.clone();
+            preview.before.behind = behind;
+            (row.repo, Ok(Prepared::Ready(Box::new(preview))))
+        };
+        Message::PreparedAll(vec![
+            ready("minos", 3),
+            (
+                named_row("axiom", 0).repo,
+                Ok(Prepared::Skipped(
+                    "Working tree has uncommitted or untracked changes".into(),
+                )),
+            ),
+            (named_row("kanon", 0).repo, Ok(Prepared::UpToDate)),
+        ])
+    }
+
+    #[test]
+    fn capital_p_respects_the_filter() {
+        let mut app = App::new(Vec::new());
+        app.rows = vec![named_row("minos", 1), named_row("axiom", 1)];
+        app.filter = "min".into();
+        let names: Vec<_> = app.visible_repos().into_iter().map(|r| r.name).collect();
+        assert_eq!(names, ["minos"]);
+    }
+
+    #[test]
+    fn confirmation_fits_80x24() {
+        let mut app = App::new(Vec::new());
+        app.rows = vec![named_row("minos", 3)];
+        app.action_busy = true;
+        apply_preview_message(&mut app, prepared_all());
+        assert!(!app.action_busy);
+        let buffer = render_app(&mut app, 80, 24);
+        for text in [
+            "Pull 1 repository?",
+            "minos",
+            "3 commits",
+            "axiom",
+            "uncommitted or untracked changes",
+            "1 up to date",
+            "y pull",
+        ] {
+            assert!(buffer_contains(&buffer, text), "{text} is missing");
+        }
+    }
+
+    #[test]
+    fn a_long_confirmation_scrolls_to_its_end() {
+        let mut app = App::new(Vec::new());
+        let skipped = (0..40)
+            .map(|i| {
+                let repo = named_row(&format!("repo-{i}"), 0).repo;
+                (repo, Ok(Prepared::Skipped("HEAD is detached".into())))
+            })
+            .collect::<Vec<_>>();
+        let Message::PreparedAll(mut all) = prepared_all() else {
+            unreachable!()
+        };
+        all.extend(skipped);
+        apply_preview_message(&mut app, Message::PreparedAll(all));
+        assert!(!buffer_contains(&render_app(&mut app, 80, 24), "repo-39"));
+        let app::Mode::ConfirmAll(plan) = &mut app.mode else {
+            panic!("the plan should be open");
+        };
+        plan.scroll = u16::MAX;
+        assert!(buffer_contains(&render_app(&mut app, 80, 24), "repo-39"));
+    }
+
+    #[test]
+    fn nothing_to_pull_is_recorded_without_a_question() {
+        let mut app = App::new(Vec::new());
+        let Message::PreparedAll(mut all) = prepared_all() else {
+            unreachable!()
+        };
+        drop(all.remove(0));
+        apply_preview_message(&mut app, Message::PreparedAll(all));
+        assert!(matches!(app.mode, app::Mode::Normal));
+        let log = app.log.last().unwrap();
+        assert!(log.starts_with("1 up to date, 1 skipped"), "{log}");
+        assert!(log.contains("axiom"));
+    }
+
+    #[test]
+    fn a_plan_for_all_waits_for_help_to_close() {
+        let mut app = test_app_in_help_mode();
+        apply_preview_message(&mut app, prepared_all());
+        assert!(matches!(app.mode, app::Mode::Help { .. }));
+        app.close_help();
+        assert!(matches!(app.mode, app::Mode::ConfirmAll(_)));
+    }
+
+    fn failed_check(job: &str, log: Option<&str>) -> Item {
+        Item {
+            title: job.into(),
+            url: "https://example.com/7".into(),
+            detail: "completed failure | abc".into(),
+            failure: Some(Failure {
+                job: Some(job.into()),
+                step: Some("Run npm test".into()),
+                message: Some("Error: a tagged pin requires a replacement tag".into()),
+                location: Some("src/bump-pins.ts:40".into()),
+                source: FailureSource::Annotation,
+                log: log.map(str::to_string),
+                ..Failure::default()
+            }),
+            ..Item::default()
+        }
+    }
+
+    fn app_with(checks: Vec<Item>) -> App {
+        let mut app = App::new(Vec::new());
+        let mut row = named_row("minos", 0);
+        row.remote.ci = Observation::success(checks);
+        app.rows = vec![row];
+        app
+    }
+
+    #[test]
+    fn the_state_tab_shows_the_exact_error() {
+        for (width, height) in [(80, 24), (160, 48)] {
+            let mut app = app_with(vec![failed_check("validate", None)]);
+            let buffer = render_app(&mut app, width, height);
+            for text in [
+                "validate failed at Run npm test",
+                "Error: a tagged pin requires a replacement tag",
+            ] {
+                assert!(
+                    buffer_contains(&buffer, text),
+                    "{text} at {width}:\n{}",
+                    buffer_lines(&buffer).join("\n")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn attention_names_the_failed_job_when_there_is_room() {
+        let mut app = app_with(vec![failed_check("validate", None)]);
+        let detail = "CI failed · validate › Run npm test";
+        assert!(buffer_contains(&render_app(&mut app, 200, 48), detail));
+        let narrow = render_app(&mut app, 80, 24);
+        assert!(buffer_contains(&narrow, "CI failed") && !buffer_contains(&narrow, detail));
+    }
+
+    #[test]
+    fn the_log_view_starts_at_its_end_and_scrolls_back() {
+        for (width, height) in [(80, 24), (160, 48)] {
+            let log: String = (1..=200).map(|i| format!("log line {i}\n")).collect();
+            let mut app = app_with(vec![failed_check("validate", Some(&log))]);
+            app.open_log();
+            let buffer = render_app(&mut app, width, height);
+            assert!(buffer_contains(&buffer, "log line 200"), "{width}");
+            assert!(!buffer_contains(&buffer, "log line 1 "), "{width}");
+            let app::Mode::Log { scroll, .. } = &mut app.mode else {
+                panic!("the log should be open");
+            };
+            *scroll = 0;
+            let buffer = render_app(&mut app, width, height);
+            assert!(buffer_contains(&buffer, "validate failed"), "{width}");
+            assert!(buffer_contains(&buffer, "log line 1 "), "{width}");
+        }
+    }
+
+    #[test]
+    fn the_log_view_holds_every_failure() {
+        let mut app = app_with(vec![
+            failed_check("lint", Some("lint log")),
+            failed_check("validate", None),
+        ]);
+        app.open_log();
+        let buffer = render_app(&mut app, 100, 40);
+        for text in ["lint failed", "lint log", "validate failed", "No log"] {
+            assert!(buffer_contains(&buffer, text), "{text}");
+        }
+    }
+
+    #[test]
+    fn e_without_a_failure_does_nothing() {
+        let mut app = app_with(Vec::new());
+        app.open_log();
+        assert!(matches!(app.mode, app::Mode::Normal));
+        App::new(Vec::new()).open_log();
+    }
+
+    #[test]
+    fn error_text_does_not_notify_again() {
+        let mut bare = failed_check("validate", None);
+        bare.failure = None;
+        let before = app_with(vec![bare]).rows[0].attention();
+        let after = app_with(vec![failed_check("validate", None)]).rows[0].attention();
+        assert_eq!(before.1, after.1);
+        assert!(!entered_notice_tier(before.0, after.0));
+    }
+
+    #[test]
+    fn a_plan_does_not_interrupt_typing() {
+        let mut app = App::new(Vec::new());
+        app.mode = app::Mode::Filter;
+        apply_preview_message(&mut app, prepared_all());
+        app.present_waiting();
+        assert!(matches!(app.mode, app::Mode::Filter));
+        app.mode = app::Mode::Normal;
+        app.present_waiting();
+        assert!(matches!(app.mode, app::Mode::ConfirmAll(_)));
+    }
+
+    #[test]
+    fn only_y_accepts_a_pull_of_everything() {
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        assert!(accepts_pull_all(key(KeyCode::Char('y'))));
+        assert!(!accepts_pull_all(key(KeyCode::Enter)));
+    }
+
+    #[test]
+    fn quitting_waits_for_a_running_pull() {
+        assert!(App::new(Vec::new()).quit());
+        let mut app = App::new(Vec::new());
+        app.changing_checkouts = true;
+        assert!(!app.quit() && !app.may_leave());
+        assert!(buffer_contains(
+            &render_app(&mut app, 100, 30),
+            "Quitting when the pull is done"
+        ));
+        app.changing_checkouts = false;
+        assert!(app.may_leave());
+        // Asking again does not wait, in case the pull hangs.
+        app.changing_checkouts = true;
+        assert!(app.quit());
+    }
+
     #[test]
     fn accounts_mode_uses_safe_defaults_and_masks_tokens() {
         let mut app = App::new(Vec::new());
@@ -1323,7 +1568,7 @@ mod tests {
         assert!(buffer_contains(&narrow, "Esc / ? / F1 / q close help"));
         assert_eq!(
             help_scroll(&app),
-            Some(73),
+            Some(75),
             "narrow rendering must store the viewport maximum"
         );
 

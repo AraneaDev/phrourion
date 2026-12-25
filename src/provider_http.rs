@@ -71,6 +71,33 @@ impl HttpClient {
         self.get_json(path).await
     }
 
+    /// Downloads a file, keeping at most its last `limit` bytes. The client drops the
+    /// credentials when it is redirected to another host.
+    pub(crate) async fn get_bytes(&self, path: &str, limit: usize) -> Result<Vec<u8>> {
+        let failed = || format!("Provider request failed for endpoint '{path}'");
+        let mut response = self
+            .request(self.endpoint(path)?)
+            .send()
+            .await
+            .with_context(failed)?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            let context = bounded_body_context(&body);
+            bail!("Provider endpoint '{path}' returned HTTP {status}: {context}");
+        }
+        let mut end = Vec::new();
+        while let Some(chunk) = response.chunk().await.with_context(failed)? {
+            end.extend_from_slice(&chunk);
+            // Twice the limit, so that not every chunk moves what is kept.
+            if end.len() > 2 * limit {
+                end.drain(..end.len() - limit);
+            }
+        }
+        end.drain(..end.len().saturating_sub(limit));
+        Ok(end)
+    }
+
     pub(crate) async fn paginate_json_link_header(&self, path: &str) -> Result<Vec<Value>> {
         let mut pages = Vec::new();
         let mut next = Some(path.to_string());
@@ -202,6 +229,7 @@ fn next_link(header: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{Auth, HttpClient};
+    use crate::test_support::mock_server;
     use crate::test_support::{response, test_server};
     use anyhow::Context;
     use std::sync::{
@@ -354,5 +382,36 @@ mod tests {
             .await
             .expect_err("repeated pagination endpoints must stop");
         assert!(error.to_string().contains("repeated endpoint"));
+    }
+
+    #[tokio::test]
+    async fn a_download_redirected_to_another_host_does_not_send_the_token_there() {
+        let storage = mock_server(vec![response(200, "the log")]).await;
+        let provider = mock_server(vec![
+            response(302, "").header("Location", &format!("{}/blob", storage.root_url())),
+        ])
+        .await;
+        let client = HttpClient::new(provider.url(), Auth::Bearer("secret".into())).unwrap();
+        assert_eq!(client.get_bytes("log", 1024).await.unwrap(), b"the log");
+        assert_eq!(
+            provider.next_request().header("authorization"),
+            Some("Bearer secret")
+        );
+        assert_eq!(storage.next_request().header("authorization"), None);
+    }
+
+    #[tokio::test]
+    async fn a_download_keeps_only_its_end() {
+        let server = mock_server(vec![response(200, "0123456789")]).await;
+        let client = HttpClient::new(server.url(), Auth::None).unwrap();
+        assert_eq!(client.get_bytes("log", 4).await.unwrap(), b"6789");
+    }
+
+    #[tokio::test]
+    async fn a_refused_download_names_the_status() {
+        let server = mock_server(vec![response(403, "no")]).await;
+        let client = HttpClient::new(server.url(), Auth::None).unwrap();
+        let error = client.get_bytes("log", 4).await.unwrap_err().to_string();
+        assert!(error.contains("HTTP 403"), "{error}");
     }
 }
