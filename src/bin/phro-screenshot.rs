@@ -141,7 +141,7 @@ impl ScreenshotFrame {
             row.local = fixture_repo
                 .local
                 .as_ref()
-                .map(|state| Observation::success(state.local_state()))
+                .map(|state| observed(state.local_state()))
                 .unwrap_or_default();
             row.remote = fixture_repo.remote.remote_state();
         }
@@ -150,6 +150,13 @@ impl ScreenshotFrame {
         }
         app
     }
+}
+
+/// A fixture value from the near future, so its age stays "0s ago" however long drawing takes.
+fn observed<T>(value: T) -> Observation<T> {
+    let mut observation = Observation::success(value);
+    observation.observed = observation.observed.map(|seconds| seconds + 3600);
+    observation
 }
 
 impl ScreenshotLocalState {
@@ -171,7 +178,7 @@ impl ScreenshotLocalState {
 impl ScreenshotRemoteState {
     fn remote_state(&self) -> RemoteState {
         let observation = |count: usize, prefix: &str| {
-            Observation::success(
+            observed(
                 (0..count)
                     .map(|index| Item {
                         title: format!("{prefix} {index}"),
@@ -194,7 +201,7 @@ impl ScreenshotRemoteState {
                 } else {
                     "success"
                 };
-                Observation::success(vec![
+                observed(vec![
                     check("ci / test", tests),
                     check("ci / lint", "success"),
                     check("ci / docs", "success"),
@@ -205,7 +212,7 @@ impl ScreenshotRemoteState {
             default_branch: if self.ci == "loading" {
                 Observation::default()
             } else {
-                Observation::success("main".into())
+                observed("main".into())
             },
             branches: observation(0, "branch"),
             prs: observation(self.prs, "PR"),
@@ -396,6 +403,16 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend};
 
     #[test]
+    fn a_slow_capture_shows_the_same_ages() {
+        let remote = load_fixture().unwrap().dashboard[1].repos[0]
+            .remote
+            .remote_state();
+        for observed in [remote.ci.observed, remote.default_branch.observed] {
+            assert!(observed.unwrap() >= phrourion::model::now() + 60);
+        }
+    }
+
+    #[test]
     fn fixture_has_four_dashboard_states_in_order() {
         let frames = load_fixture().unwrap().dashboard;
         assert_eq!(frames.len(), 4);
@@ -434,7 +451,7 @@ mod tests {
         let healthy = render(1);
         let attention = render(2);
         let recovered = render(3);
-        assert!(loading.contains(concat!("◈ phrourion v", env!("CARGO_PKG_VERSION"))));
+        assert!(loading.contains(concat!("守  phrourion v", env!("CARGO_PKG_VERSION"))));
         assert!(loading.contains("loading"));
         assert!(healthy.contains("all clear"));
         assert!(attention.contains("CI failed"));
