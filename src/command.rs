@@ -3,6 +3,16 @@ use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncReadExt, process::Command};
 
 pub async fn run(program: &str, args: &[&str], cwd: &Path) -> Result<String> {
+    run_within(Duration::from_secs(45), program, args, cwd).await
+}
+
+/// Runs a command, and stops it when it takes longer than this.
+pub async fn run_within(
+    limit: Duration,
+    program: &str,
+    args: &[&str],
+    cwd: &Path,
+) -> Result<String> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -46,7 +56,26 @@ pub async fn run(program: &str, args: &[&str], cwd: &Path) -> Result<String> {
             .trim_end_matches('\n')
             .to_string())
     };
-    tokio::time::timeout(Duration::from_secs(45), operation)
+    tokio::time::timeout(limit, operation)
         .await
-        .context("Command timed out after 45 seconds")?
+        .with_context(|| format!("Command timed out after {} seconds", limit.as_secs()))?
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_command_is_stopped_at_its_own_limit() {
+        let run = |limit| {
+            run_within(
+                Duration::from_millis(limit),
+                "sleep",
+                &["0.3"],
+                Path::new("."),
+            )
+        };
+        assert!(run(20).await.is_err());
+        assert!(run(20_000).await.is_ok());
+    }
 }

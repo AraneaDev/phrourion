@@ -78,6 +78,27 @@ fn an_unreachable_provider_exits_1() {
 }
 
 #[test]
+fn unread_providers_are_named() {
+    let (f, config) = diverged();
+    git_cmd(&f.b, &["reset", "--hard", "origin/main"]);
+    let text = std::fs::read_to_string(&config).unwrap();
+    let text = text.replace("kind = \"local\"", "kind = \"bitbucket-server\"");
+    std::fs::write(&config, text).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_phro"))
+        .arg("--config")
+        .arg(&config)
+        .arg("problems")
+        .env("XDG_CACHE_HOME", config.parent().unwrap().join("cache"))
+        .output()
+        .unwrap();
+    let told = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        told.contains("Failed checks on GitLab and Bitbucket are not recognised yet: b"),
+        "{told}"
+    );
+}
+
+#[test]
 fn an_unknown_name_is_an_error() {
     let (_f, config) = diverged();
     assert_eq!(problems(&config, &["nope"]).0, Some(1));

@@ -201,6 +201,11 @@ pub struct App {
     pub(super) auth_accounts: Vec<AuthAccount>,
     pub(super) mode: Mode,
     pub(super) action_busy: bool,
+    /// Git is writing files into a checkout, which must not be cut short.
+    pub(super) changing_checkouts: bool,
+    pub(super) quitting: bool,
+    /// A question that came up while something was being typed.
+    pub(super) waiting: Option<PendingPreview>,
 }
 
 impl App {
@@ -248,7 +253,35 @@ impl App {
             auth_accounts: data.auth_accounts,
             mode: Mode::Normal,
             action_busy: false,
+            changing_checkouts: false,
+            quitting: false,
+            waiting: None,
         }
+    }
+
+    /// Asks to quit, and says whether to do so now. Only asking again cuts a pull short.
+    pub(super) fn quit(&mut self) -> bool {
+        let now = self.quitting || !self.changing_checkouts;
+        self.quitting = true;
+        now
+    }
+
+    /// Whether what quitting was waiting for is done.
+    pub(super) fn may_leave(&self) -> bool {
+        self.quitting && !self.changing_checkouts
+    }
+
+    /// Asks a question that had to wait, once nothing is being typed or read.
+    pub(super) fn present_waiting(&mut self) {
+        if !matches!(self.mode, Mode::Normal) {
+            return;
+        }
+        self.mode = match self.waiting.take() {
+            Some(PendingPreview::Pull(preview)) => Mode::Confirm(Box::new(preview)),
+            Some(PendingPreview::PullAll(plan)) => Mode::ConfirmAll(Box::new(plan)),
+            Some(PendingPreview::Checkout(preview)) => Mode::ConfirmCheckout(Box::new(preview)),
+            None => return,
+        };
     }
 
     pub(super) fn workspace_options(&self) -> Vec<String> {

@@ -32,6 +32,12 @@ pub async fn run(path: &Path, args: &[&str]) -> Result<String> {
     command::run("git", args, path).await
 }
 
+/// Git writing files into a checkout. Stopping it halfway leaves the checkout in
+/// pieces, so it gets the time that large files and filters need.
+async fn write(path: &Path, args: &[&str]) -> Result<String> {
+    command::run_within(Duration::from_secs(30 * 60), "git", args, path).await
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocalState {
     pub branch: String,
@@ -286,6 +292,9 @@ pub async fn prepare(repo: &Repo) -> Result<Prepared> {
 
 /// Fetches, and previews the pull unless nothing is incoming.
 async fn incoming(repo: &Repo, wait: Duration) -> Result<Option<PullPreview>> {
+    if repo.remote.is_empty() {
+        return refuse("No remote");
+    }
     let _lock = lock_within(repo, wait).await?;
     identity(repo).await?;
     let initial = snapshot(repo).await?;
@@ -297,14 +306,19 @@ async fn incoming(repo: &Repo, wait: Duration) -> Result<Option<PullPreview>> {
     if changed_during_fetch(&initial, &before) {
         return refuse("Checkout changed during fetch; try again");
     }
-    if before.behind == 0 {
-        return Ok(None);
-    }
+    // Git does not say how far a branch is behind an upstream that was deleted.
     let target = run(
         &repo.path,
         &["rev-parse", "--verify", "@{upstream}^{commit}"],
     )
-    .await?;
+    .await;
+    if before.behind == 0 {
+        return match target {
+            Ok(_) => Ok(None),
+            Err(_) => refuse("The upstream branch is gone"),
+        };
+    }
+    let target = target?;
     Ok(Some(PullPreview {
         repo: repo.clone(),
         before,
@@ -389,7 +403,7 @@ pub async fn checkout_apply(preview: &CheckoutPreview) -> Result<String> {
     if has_local_branch(&current, &preview.branch) {
         bail!("Local branch {} already exists", preview.branch);
     }
-    run(
+    write(
         &repo.path,
         &["checkout", "-b", &preview.branch, &preview.target],
     )
@@ -458,7 +472,7 @@ async fn fast_forward(preview: &PullPreview, wait: Duration) -> Result<(String, 
     if upstream != preview.target {
         return refuse("Upstream changed since preview; try again");
     }
-    let output = run(
+    let output = write(
         &repo.path,
         &[
             "-c",

@@ -3,7 +3,7 @@ use clap::{ArgAction, ArgGroup, Parser, Subcommand, ValueEnum};
 use phrourion::{
     auth::{self, CredentialSource, CredentialStore, KeyringCredentialStore},
     git,
-    model::{ProviderKind, Repo},
+    model::{ProviderKind, Repo, clean},
     problems, pull, registry, remote, terminal, tui,
 };
 use std::{
@@ -344,6 +344,24 @@ async fn main() -> Result<()> {
             let data = registry::load(&config)?;
             let repos = selected_repos(&data, &names, workspace.as_deref())?;
             let count = repos.len();
+            let unread: Vec<_> = repos
+                .iter()
+                .filter(|repo| {
+                    matches!(
+                        repo.identity.kind,
+                        ProviderKind::Gitlab
+                            | ProviderKind::Bitbucket
+                            | ProviderKind::BitbucketServer
+                    )
+                })
+                .map(|repo| clean(&repo.name))
+                .collect();
+            if !unread.is_empty() {
+                eprintln!(
+                    "Failed checks on GitLab and Bitbucket are not recognised yet: {}",
+                    unread.join(", ")
+                );
+            }
             let found = problems::check(repos).await;
             if json {
                 println!("{}", serde_json::to_string_pretty(&found)?);

@@ -35,9 +35,9 @@ mod tests {
         },
         event_loop::{
             Dispatch, HelpAction, KeyContext, Message, TabDirection, accepts_confirmation,
-            apply_preview_message, dispatch_for, entered_notice_tier, help_action, is_press,
-            is_quit_hotkey, next_failure_count, next_tab, notify_script, opens_help,
-            remote_backoff, remote_failed, tab_direction,
+            accepts_pull_all, apply_preview_message, dispatch_for, entered_notice_tier,
+            help_action, is_press, is_quit_hotkey, next_failure_count, next_tab, notify_script,
+            opens_help, remote_backoff, remote_failed, tab_direction,
         },
     };
     use crate::{
@@ -1402,6 +1402,42 @@ mod tests {
         let after = app_with(vec![failed_check("validate", None)]).rows[0].attention();
         assert_eq!(before.1, after.1);
         assert!(!entered_notice_tier(before.0, after.0));
+    }
+
+    #[test]
+    fn a_plan_does_not_interrupt_typing() {
+        let mut app = App::new(Vec::new());
+        app.mode = app::Mode::Filter;
+        apply_preview_message(&mut app, prepared_all());
+        app.present_waiting();
+        assert!(matches!(app.mode, app::Mode::Filter));
+        app.mode = app::Mode::Normal;
+        app.present_waiting();
+        assert!(matches!(app.mode, app::Mode::ConfirmAll(_)));
+    }
+
+    #[test]
+    fn only_y_accepts_a_pull_of_everything() {
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        assert!(accepts_pull_all(key(KeyCode::Char('y'))));
+        assert!(!accepts_pull_all(key(KeyCode::Enter)));
+    }
+
+    #[test]
+    fn quitting_waits_for_a_running_pull() {
+        assert!(App::new(Vec::new()).quit());
+        let mut app = App::new(Vec::new());
+        app.changing_checkouts = true;
+        assert!(!app.quit() && !app.may_leave());
+        assert!(buffer_contains(
+            &render_app(&mut app, 100, 30),
+            "Quitting when the pull is done"
+        ));
+        app.changing_checkouts = false;
+        assert!(app.may_leave());
+        // Asking again does not wait, in case the pull hangs.
+        app.changing_checkouts = true;
+        assert!(app.quit());
     }
 
     #[test]

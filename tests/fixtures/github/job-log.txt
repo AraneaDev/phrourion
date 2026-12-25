@@ -1,0 +1,64 @@
+2026-12-24T00:31:56.9856446Z ##[group]Run npm test
+2026-12-24T00:31:56.9856612Z [36;1mnpm test[0m
+2026-12-24T00:31:56.9887111Z shell: /usr/bin/bash -e {0}
+2026-12-24T00:31:56.9887272Z ##[endgroup]
+2026-12-24T00:31:57.0525744Z 
+2026-12-24T00:31:57.0526147Z > test
+2026-12-24T00:31:57.0526406Z > vitest run
+2026-12-24T00:31:57.0526492Z 
+2026-12-24T00:31:57.2398134Z 
+2026-12-24T00:31:57.2439260Z [1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90m/home/runner/work/aranea-marketplace/aranea-marketplace[39m
+2026-12-24T00:31:57.2440067Z 
+2026-12-24T00:31:57.6539730Z  [32m✓[39m test/catalog.test.ts [2m([22m[2m20 tests[22m[2m)[22m[90m 38[2mms[22m[39m
+2026-12-24T00:31:57.7198851Z  [32m✓[39m test/readme-sync.test.ts [2m([22m[2m16 tests[22m[2m)[22m[90m 19[2mms[22m[39m
+2026-12-24T00:31:57.9819734Z  [32m✓[39m test/generate.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 340[2mms[22m[39m
+2026-12-24T00:31:57.9857508Z  [31m❯[39m test/bump-pins.test.ts [2m([22m[2m15 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[90m 42[2mms[22m[39m
+2026-12-24T00:31:57.9858541Z [31m   [31m×[31m replacePin[2m > [22mcan move the pin of every tracked entry in the real catalog[90m 23[2mms[22m[31m[39m
+2026-12-24T00:31:57.9859242Z [31m     → a tagged pin requires a replacement tag[39m
+2026-12-24T00:31:58.0004667Z  [32m✓[39m test/antigravity.test.ts [2m([22m[2m12 tests[22m[2m)[22m[90m 20[2mms[22m[39m
+2026-12-24T00:31:58.1918171Z  [32m✓[39m test/readme-snippets.test.ts [2m([22m[2m2 tests[22m[2m)[22m[90m 3[2mms[22m[39m
+2026-12-24T00:31:58.2162306Z  [32m✓[39m test/schema.test.ts [2m([22m[2m2 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+2026-12-24T00:31:58.2278252Z 
+2026-12-24T00:31:58.2309966Z [31m⎯⎯⎯⎯⎯⎯⎯[1m[7m Failed Tests 1 [27m[22m⎯⎯⎯⎯⎯⎯⎯[39m
+2026-12-24T00:31:58.2338100Z 
+2026-12-24T00:31:58.2379103Z [31m[1m[7m FAIL [27m[22m[39m test/bump-pins.test.ts[2m > [22mreplacePin[2m > [22mcan move the pin of every tracked entry in the real catalog
+2026-12-24T00:31:58.2393447Z [31m[1mError[22m: a tagged pin requires a replacement tag[39m
+2026-12-24T00:31:58.2418543Z [36m [2m❯[22m Module.replacePin src/bump-pins.ts:[2m40:29[22m[39m
+2026-12-24T00:31:58.2512146Z     [90m 38| [39m  [35mconst[39m suffix [33m=[39m catalogText[33m.[39m[34mslice[39m(catalogText[33m.[39m[34mindexOf[39m(needle) [33m+[39m needl…
+2026-12-24T00:31:58.2512791Z [2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m6 passed[39m[22m[90m (7)[39m
+2026-12-24T00:31:58.2514821Z [2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m78 passed[39m[22m[90m (79)[39m
+2026-12-24T00:31:58.2515117Z [2m   Start at [22m 00:31:57
+2026-12-24T00:31:58.2515517Z [2m   Duration [22m 989ms[2m (transform 315ms, setup 0ms, collect 843ms, tests 474ms, environment 1ms, prepare 399ms)[22m
+2026-12-24T00:31:58.2515808Z 
+2026-12-24T00:31:58.2515812Z 
+2026-12-24T00:31:58.2533857Z ##[error]Error: a tagged pin requires a replacement tag
+ ❯ Module.replacePin src/bump-pins.ts:40:29
+ ❯ test/bump-pins.test.ts:59:14
+
+
+2026-12-24T00:31:58.2567942Z     [90m 39| [39m  [35mconst[39m oldTag [33m=[39m suffix[33m.[39m[34mmatch[39m([36m/^, tag: "[^"]+"/[39m)[33m?.[39m[[34m0[39m] [33m??[39m [32m''[39m[33m;[39m
+2026-12-24T00:31:58.2568908Z     [90m 40| [39m  [35mif[39m (oldTag [33m&&[39m [33m![39mtag) [35mthrow[39m [35mnew[39m [33mError[39m([32m'a tagged pin requires a replace[39m…
+2026-12-24T00:31:58.2569486Z     [90m   | [39m                            [31m^[39m
+2026-12-24T00:31:58.2570210Z     [90m 41| [39m  [35mconst[39m next [33m=[39m [32m`repository: [39m[36m${[39mrepository[36m}[39m[32m, commit: "[39m[36m${[39mto[36m}[39m[32m"`[39m[33m;[39m
+2026-12-24T00:31:58.2578247Z     [90m 42| [39m  [35mreturn[39m catalogText[33m.[39m[34mreplace[39m(needle [33m+[39m oldTag[33m,[39m tag [33m?[39m [32m`[39m[36m${[39mnext[36m}[39m[32m, tag: "[39m[36m${[39m…
+2026-12-24T00:31:58.2578992Z [90m [2m❯[22m test/bump-pins.test.ts:[2m59:14[22m[39m
+2026-12-24T00:31:58.2579218Z 
+2026-12-24T00:31:58.2579447Z [31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+2026-12-24T00:31:58.2579656Z 
+2026-12-24T00:31:58.2769972Z ##[error]Process completed with exit code 1.
+2026-12-24T00:31:58.2894362Z Post job cleanup.
+2026-12-24T00:31:58.3466484Z [command]/usr/bin/git version
+2026-12-24T00:31:58.3502796Z git version 2.56.1
+2026-12-24T00:31:58.3526532Z Temporarily overriding HOME='/home/runner/work/_temp/f87f1157-5410-4c2b-9b7e-aefa21ef3e3f' before making global git config changes
+2026-12-24T00:31:58.3527251Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-24T00:31:58.3531544Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/aranea-marketplace/aranea-marketplace
+2026-12-24T00:31:58.3598709Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-24T00:31:58.3627625Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-24T00:31:58.3888738Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-24T00:31:58.3911498Z http.https://github.com/.extraheader
+2026-12-24T00:31:58.3918842Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-24T00:31:58.4806709Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-24T00:31:58.5033943Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-24T00:31:58.5060204Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-24T00:31:58.5377638Z Cleaning up orphan processes
+2026-12-24T00:31:58.5627803Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

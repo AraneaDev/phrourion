@@ -401,3 +401,34 @@ async fn pulling_several_waits_for_a_fetch_that_is_just_ending() {
     ));
     release.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_checkout_without_a_remote_is_skipped() {
+    let f = Fixture::new();
+    git_cmd(&f.b, &["remote", "remove", "origin"]);
+    let repo = registered(&f.b, "b").await;
+    let results = pull::pull(vec![repo], false).await;
+    assert_eq!(
+        results[0].outcome,
+        Outcome::Skipped {
+            reason: "No remote".into()
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_upstream_is_not_called_up_to_date() {
+    let f = Fixture::new();
+    git_cmd(&f.b, &["switch", "-c", "topic"]);
+    git_cmd(&f.b, &["push", "-u", "origin", "topic"]);
+    git_cmd(&f.b, &["config", "fetch.prune", "true"]);
+    git_cmd(&f.a, &["push", "origin", "--delete", "topic"]);
+    let repo = registered(&f.b, "b").await;
+    let results = pull::pull(vec![repo], false).await;
+    assert_eq!(
+        results[0].outcome,
+        Outcome::Skipped {
+            reason: "The upstream branch is gone".into()
+        }
+    );
+}

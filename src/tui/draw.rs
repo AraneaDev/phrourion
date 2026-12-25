@@ -1806,6 +1806,10 @@ fn prompt_line(app: &App) -> Option<Line<'static>> {
             accent,
         ),
         Mode::Help { .. } => (keys::help_close_hint(), accent),
+        Mode::Normal if app.quitting => (
+            "Quitting when the pull is done; press q again to stop it now".into(),
+            warning,
+        ),
         Mode::Normal if app.action_busy => (
             format!(
                 "{} action running... monitoring remains available",

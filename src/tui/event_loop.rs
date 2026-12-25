@@ -260,16 +260,19 @@ pub(super) fn apply_preview_message(app: &mut App, message: Message) {
     }
 }
 
+/// Enter opens tabs in the dashboard, so it does not count for a pull of everything:
+/// the question can appear just as it is pressed.
+pub(super) fn accepts_pull_all(key: KeyEvent) -> bool {
+    key.code == KeyCode::Char('y')
+}
+
 fn present_preview(app: &mut App, preview: PendingPreview) {
     if let Mode::Help { pending, .. } = &mut app.mode {
         **pending = Some(preview);
         return;
     }
-    app.mode = match preview {
-        PendingPreview::Pull(preview) => Mode::Confirm(Box::new(preview)),
-        PendingPreview::PullAll(plan) => Mode::ConfirmAll(Box::new(plan)),
-        PendingPreview::Checkout(preview) => Mode::ConfirmCheckout(Box::new(preview)),
-    };
+    app.waiting = Some(preview);
+    app.present_waiting();
 }
 
 // A remote fetch is "failed" for backoff purposes if any of the three
@@ -478,11 +481,13 @@ pub(super) async fn event_loop(
                     last_local = Instant::now() - Duration::from_secs(5);
                 }
                 Message::PulledAll(results) => {
+                    app.changing_checkouts = false;
                     app.action_busy = false;
                     app.record(pull::report(&results));
                     last_local = Instant::now() - Duration::from_secs(5);
                 }
                 Message::Action(result) => {
+                    app.changing_checkouts = false;
                     app.action_busy = false;
                     app.record(match result {
                         Ok(s) => s,
@@ -502,6 +507,10 @@ pub(super) async fn event_loop(
                 }
             }
         }
+        if app.may_leave() {
+            break;
+        }
+        app.present_waiting();
         app.selected = app.selected.min(app.visible().len().saturating_sub(1));
         terminal.draw(|f| draw(f, app))?;
         if event::poll(Duration::from_millis(50))?
@@ -511,7 +520,10 @@ pub(super) async fn event_loop(
                 continue;
             }
             if is_quit_hotkey(&key) {
-                break;
+                if app.quit() {
+                    break;
+                }
+                continue;
             }
             match dispatch_for(key, key_context(&app.mode)) {
                 Dispatch::OpenHelp => {
@@ -756,6 +768,7 @@ pub(super) async fn event_loop(
                         let preview = preview.clone();
                         let tx = tx.clone();
                         app.mode = Mode::Normal;
+                        app.changing_checkouts = true;
                         app.action_busy = true;
                         tasks.spawn(async move {
                             let _ = tx.send(Message::Action(git::apply(&preview).await));
@@ -765,12 +778,13 @@ pub(super) async fn event_loop(
                     _ => {}
                 },
                 Mode::ConfirmAll(plan) => match key.code {
-                    _ if accepts_confirmation(key) => {
+                    _ if accepts_pull_all(key) => {
                         let ready = std::mem::take(&mut plan.ready);
                         // Kept for the report, which names the skipped ones too.
                         let others = std::mem::take(&mut plan.others);
                         let tx = tx.clone();
                         app.mode = Mode::Normal;
+                        app.changing_checkouts = true;
                         app.action_busy = true;
                         tasks.spawn(async move {
                             let mut results = pull::apply_all(ready).await;
@@ -818,6 +832,7 @@ pub(super) async fn event_loop(
                         let preview = preview.clone();
                         let tx = tx.clone();
                         app.mode = Mode::Normal;
+                        app.changing_checkouts = true;
                         app.action_busy = true;
                         tasks.spawn(async move {
                             let _ = tx.send(Message::Action(git::checkout_apply(&preview).await));
@@ -841,7 +856,9 @@ pub(super) async fn event_loop(
                 Mode::Help { .. } => {}
                 Mode::Normal => match key.code {
                     KeyCode::Char('q') => {
-                        break;
+                        if app.quit() {
+                            break;
+                        }
                     }
                     KeyCode::Down | KeyCode::Char('j') => {
                         app.selected =

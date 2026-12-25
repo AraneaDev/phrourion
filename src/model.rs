@@ -79,8 +79,8 @@ pub enum Origin {
     Job(u64),
     /// A check of another app, which can have annotations.
     Check(u64),
-    /// A workflow run.
-    Run(u64),
+    /// A workflow run. Running it again keeps its ID and counts the attempt.
+    Run { id: u64, attempt: u64 },
     /// A state that another service set on the commit.
     Status(u64),
 }

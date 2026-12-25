@@ -33,6 +33,9 @@ Phrourion fetches them all, then lists what it will pull and what it leaves alon
 with the reason, and asks once. The same rules apply to every repository, and a
 failure in one does not stop the others. The Actions tab keeps the result.
 
+Quitting during a pull waits until Git is done, so no checkout is left half updated.
+Press `q` again to stop it anyway.
+
 Press `e` on a repository whose checks failed to read the errors and the end of each
 log. `Esc` closes the view. The [dashboard guide](./dashboard.md#why-a-check-failed)
 explains where the text comes from.
@@ -134,6 +137,9 @@ aranea-marketplace
     src/bump-pins.ts:40
     https://github.com/…
 ```
+
+Failed pipelines on GitLab and Bitbucket are not recognised yet; the command says so
+when one of the repositories is there.
 
 It exits with 0 when it could check everything, also when it found problems, and
 with 1 when Git or a provider gave an error.

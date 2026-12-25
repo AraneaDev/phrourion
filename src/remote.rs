@@ -182,6 +182,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_new_attempt_of_the_same_run_replaces_the_saved_failure() {
+        let attempt = |attempt| Item {
+            title: format!("attempt {attempt}"),
+            origin: Some(Origin::Run { id: 9, attempt }),
+            ..check(9, FAILED)
+        };
+        let mut fake = Fake {
+            checks: vec![attempt(1)],
+            ..Fake::default()
+        };
+        let first = observe(&fake, &RemoteState::default()).await;
+        fake.checks = vec![attempt(2)];
+        assert_eq!(
+            message(&observe(&fake, &first).await, 0),
+            Some("why attempt 2")
+        );
+    }
+
+    #[tokio::test]
     async fn an_incomplete_failure_is_retried_but_never_lost() {
         let mut fake = Fake {
             checks: vec![check(1, FAILED)],

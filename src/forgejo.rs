@@ -182,7 +182,7 @@ impl RemoteProvider for Forgejo {
             match job_failure(repo, item).await {
                 Ok(failure) => failure,
                 Err(error) if is_not_found(&error) => {
-                    Failure::noted("This server does not offer the log of a job", true)
+                    Failure::noted("This server does not offer the log of a job", false)
                 }
                 Err(error) => {
                     Failure::noted(format!("The job could not be read: {error:#}"), false)
@@ -730,7 +730,7 @@ mod tests {
         serve_routed_mock(vec![
             (
                 "/actions/jobs/9313/logs",
-                include_str!("../tests/fixtures/forgejo/job.log").into(),
+                include_str!("../tests/fixtures/forgejo/job-log.txt").into(),
             ),
             (
                 "/actions/runs/2850/jobs",
@@ -795,7 +795,7 @@ mod tests {
         assert_eq!(failure.note.as_deref(), Some(provider::OTHER_SERVICE));
         item.url = "/org/repo/actions/runs/220/jobs/1".into();
         let failure = with_test_url(server.root_url(), Forgejo.failure(&repo, &item)).await;
-        assert!(failure.message.is_none() && failure.complete);
+        assert!(failure.message.is_none() && !failure.complete);
         assert_eq!(
             failure.note.as_deref(),
             Some("This server does not offer the log of a job")

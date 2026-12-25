@@ -179,10 +179,10 @@ async fn job_log(repo: &Repo, id: u64) -> Result<Vec<u8>> {
     Ok(text.into_bytes())
 }
 
-/// Whether the provider answered that this does not exist, or no longer.
+/// Whether the provider answered that this was deleted. A 404 is not that certain: the
+/// log of a job can appear a little later, and a missing permission can look the same.
 fn is_gone(error: &anyhow::Error) -> bool {
-    let text = format!("{error:#}");
-    text.contains("HTTP 404") || text.contains("HTTP 410")
+    format!("{error:#}").contains("HTTP 410")
 }
 
 /// Puts together what a provider said about a failed job.
@@ -205,12 +205,15 @@ pub(crate) fn explain(
         Ok(log) => Some(failure::tail(&log)).filter(|log| !log.is_empty()),
         Err(error) => {
             complete &= is_gone(&error);
-            note = Some(if is_gone(&error) {
+            let text = format!("{error:#}");
+            note = Some(if is_gone(&error) || text.contains("HTTP 404") {
                 "The log is not available".to_string()
-            } else if format!("{error:#}").contains("HTTP 403") {
+            } else if is_rate_limited(&text) {
+                "The rate limit was reached before the log was read".to_string()
+            } else if text.contains("HTTP 403") {
                 "No access to the log".to_string()
             } else {
-                format!("The log could not be read: {error:#}")
+                format!("The log could not be read: {text}")
             });
             None
         }
@@ -326,7 +329,7 @@ async fn check_failure(repo: &Repo, id: u64) -> Failure {
 async fn github_failure(repo: &Repo, item: &Item) -> Failure {
     match item.origin {
         Some(Origin::Job(id)) => job_failure(repo, id).await,
-        Some(Origin::Run(id)) => run_failure(repo, id).await,
+        Some(Origin::Run { id, .. }) => run_failure(repo, id).await,
         Some(Origin::Check(id)) => check_failure(repo, id).await,
         Some(Origin::Status(_)) | None => Failure::noted(OTHER_SERVICE, true),
     }
@@ -460,7 +463,10 @@ fn run_item(v: &Value) -> Item {
             text(v, "conclusion"),
             text(v, "head_sha")
         ),
-        origin: v["id"].as_u64().map(Origin::Run),
+        origin: v["id"].as_u64().map(|id| Origin::Run {
+            id,
+            attempt: v["run_attempt"].as_u64().unwrap_or(1),
+        }),
         ..Default::default()
     }
 }
@@ -1373,7 +1379,7 @@ esac
         }
         let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/github");
         script.push_str(&format!(
-            r#"  */actions/jobs/7/logs*) cat '{fixtures}/job.log' ;;
+            r#"  */actions/jobs/7/logs*) cat '{fixtures}/job-log.txt' ;;
   */actions/jobs/7*) echo '{{"name":"validate","steps":[{{"name":"Run npm ci","conclusion":"success"}},{{"name":"Run npm test","conclusion":"failure"}}]}}' ;;
   */check-runs/7/annotations*) printf '['; cat '{fixtures}/annotations.json'; printf ']' ;;
   */actions/runs/9/jobs*) echo '[{{"jobs":[{{"id":6,"conclusion":"success"}},{{"id":7,"conclusion":"failure"}}]}}]' ;;
@@ -1452,13 +1458,13 @@ esac
 
     #[tokio::test]
     async fn a_failed_run_is_explained_by_its_failed_job() {
-        let (failure, _) = github_failure(Origin::Run(9), &[]).await;
+        let (failure, _) = github_failure(Origin::Run { id: 9, attempt: 1 }, &[]).await;
         assert_eq!(failure.step.as_deref(), Some("Run npm test"));
     }
 
     #[tokio::test]
     async fn a_run_without_jobs_says_so() {
-        let (failure, _) = github_failure(Origin::Run(8), &[]).await;
+        let (failure, _) = github_failure(Origin::Run { id: 8, attempt: 1 }, &[]).await;
         assert_eq!(failure.source, FailureSource::None);
         assert_eq!(
             failure.note.as_deref(),
@@ -1480,6 +1486,34 @@ esac
         let (failure, calls) = github_failure(Origin::Check(7), &[]).await;
         assert!(!calls.contains("actions/jobs"), "{calls}");
         assert_eq!(failure.source, FailureSource::Annotation);
+    }
+
+    #[tokio::test]
+    async fn a_missing_log_is_looked_for_again() {
+        let refused = [("*/logs*", "gh: Not Found (HTTP 404)")];
+        let (failure, _) = github_failure(Origin::Job(7), &refused).await;
+        assert_eq!(failure.note.as_deref(), Some("The log is not available"));
+        assert!(!failure.complete);
+        let refused = [("*/logs*", "gh: Gone (HTTP 410)")];
+        let (failure, _) = github_failure(Origin::Job(7), &refused).await;
+        assert!(failure.complete);
+    }
+
+    #[test]
+    fn a_rate_limit_is_not_called_missing_access() {
+        let error = anyhow::anyhow!("gh: API rate limit exceeded for user (HTTP 403)");
+        let failure = explain(None, None, Ok(Vec::new()), Err(error));
+        assert_eq!(
+            failure.note.as_deref(),
+            Some("The rate limit was reached before the log was read")
+        );
+        assert!(!failure.complete);
+    }
+
+    #[test]
+    fn runs_remember_their_attempt() {
+        let item = run_item(&json!({"id": 9, "run_attempt": 2}));
+        assert_eq!(item.origin, Some(Origin::Run { id: 9, attempt: 2 }));
     }
 
     #[test]

@@ -203,7 +203,7 @@ mod tests {
     use crate::model::{Failure, FailureSource, Item, Origin, RemoteState};
     use serde_json::{Value, json};
 
-    const LOG: &[u8] = include_bytes!("../tests/fixtures/github/job.log");
+    const LOG: &[u8] = include_bytes!("../tests/fixtures/github/job-log.txt");
 
     fn annotations() -> Vec<Value> {
         serde_json::from_str(include_str!("../tests/fixtures/github/annotations.json")).unwrap()
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn a_forgejo_log_names_the_file_and_the_line() {
-        let log = include_bytes!("../tests/fixtures/forgejo/job.log");
+        let log = include_bytes!("../tests/fixtures/forgejo/job-log.txt");
         assert_eq!(
             from_log(&tail(log)),
             Some((
