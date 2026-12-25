@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/AraneaDev/phrourion/compare/v1.1.2...v1.2.0) (2026-12-25)
+
+
+### Features
+
+* pull all repositories and show the exact error of failed checks ([#67](https://github.com/AraneaDev/phrourion/issues/67)) ([3f3854d](https://github.com/AraneaDev/phrourion/commit/3f3854d9cb5a1d6e790bd2dd783a49d4173c6f46))
+
 ## [1.1.2](https://github.com/AraneaDev/phrourion/compare/v1.1.1...v1.1.2) (2026-12-25)
 
 
