@@ -553,7 +553,7 @@ mod tests {
             terminal.draw(|f| draw(f, &mut app)).unwrap();
             let buffer = terminal.backend().buffer();
             let text: String = buffer.content.iter().map(|c| c.symbol()).collect();
-            assert!(text.contains("◈ phrourion"));
+            assert!(text.contains("守  phrourion"));
             assert!(text.contains("aranea.dev"));
             let top: String = buffer
                 .content
@@ -561,7 +561,7 @@ mod tests {
                 .take(width as usize)
                 .map(|c| c.symbol())
                 .collect();
-            assert!(top.contains("◈ phrourion"));
+            assert!(top.contains("守  phrourion"));
             assert!(!top.contains("aranea.dev"));
         }
     }
@@ -573,7 +573,7 @@ mod tests {
 
         assert!(buffer_contains(
             &buffer,
-            concat!("◈ phrourion v", env!("CARGO_PKG_VERSION"))
+            concat!("守  phrourion v", env!("CARGO_PKG_VERSION"))
         ));
     }
 
@@ -1469,7 +1469,7 @@ mod tests {
         let marked = |app: &mut App| {
             buffer_lines(&render_app(app, 160, 45))
                 .into_iter()
-                .filter_map(|line| line.strip_prefix("▌ ").map(str::to_string))
+                .filter_map(|line| line.trim_start().strip_prefix("▌ ").map(str::to_string))
                 .map(|line| {
                     line.split_whitespace()
                         .take(2)
@@ -1514,6 +1514,112 @@ mod tests {
                 render_app(&mut app, width, height);
             }
         }
+    }
+
+    fn app_with_details(items: usize) -> App {
+        let mut app = App::with_registry(Registry {
+            workspaces: vec!["Tools".into()],
+            ..Registry::default()
+        });
+        let mut row = test_row(LocalState {
+            branch: "main".into(),
+            ..LocalState::default()
+        });
+        row.repo.workspaces = vec!["tools".into()];
+        row.remote.ci = Observation::success(
+            (0..items)
+                .map(|i| crate::model::Item {
+                    title: format!("check {i}"),
+                    ..Default::default()
+                })
+                .collect(),
+        );
+        app.rows.push(row);
+        app
+    }
+
+    /// Column and row where this text starts.
+    fn position(buffer: &Buffer, needle: &str) -> (u16, u16) {
+        buffer_lines(buffer)
+            .iter()
+            .enumerate()
+            .find_map(|(y, line)| {
+                let at = line.find(needle)?;
+                Some((line[..at].chars().count() as u16, y as u16))
+            })
+            .unwrap_or_else(|| panic!("{needle} is not on the screen"))
+    }
+
+    #[test]
+    fn large_screens_give_panels_air_and_one_margin() {
+        let mut app = app_with_details(1);
+        for (width, height) in [(150, 42), (160, 45), (192, 54), (230, 60)] {
+            let buffer = render_app(&mut app, width, height);
+            for title in ["HEALTH", "WORKSPACES", "REPOSITORY  ", "1 State"] {
+                let (x, y) = position(&buffer, title);
+                // Two columns of screen, then the padding of the panel.
+                assert!(x >= 5, "{title} at column {x} of {width}x{height}");
+                assert_ne!(y, 0);
+            }
+            let (_, workspaces) = position(&buffer, "WORKSPACES");
+            let above = &buffer_lines(&buffer)[usize::from(workspaces) - 1];
+            // Without color a line separates the sidebar from the table.
+            let above = above.trim_matches([' ', '│']);
+            assert_eq!(above, "", "a blank row above the titles");
+            let blank = |x: u16| {
+                (2..height - 2).all(|y| {
+                    let cell = &buffer[(x, y)];
+                    cell.symbol() == " " && cell.bg == Color::Reset
+                })
+            };
+            for x in [0, 1, width - 2, width - 1] {
+                assert!(blank(x), "column {x} of {width}x{height}");
+            }
+        }
+    }
+
+    #[test]
+    fn details_that_go_on_say_so_at_every_size() {
+        for (width, height) in [(80, 24), (120, 34), (160, 45), (192, 54)] {
+            let long = render_app(&mut app_with_details(60), width, height);
+            assert!(
+                buffer_contains(&long, "more lines, PageDown scrolls"),
+                "{width}x{height}"
+            );
+        }
+        let short = render_app(&mut app_with_details(1), 192, 54);
+        assert!(!buffer_contains(&short, "more lines"));
+        let mut end = app_with_details(60);
+        end.scroll = 70;
+        let end = render_app(&mut end, 192, 54);
+        assert!(!buffer_contains(&end, "more lines"));
+    }
+
+    #[test]
+    fn names_that_do_not_fit_end_in_an_ellipsis() {
+        let mut app = app_with_details(1);
+        app.rows[0].repo.name = "n".repeat(60);
+        app.rows[0].local.data.as_mut().unwrap().branch = "b".repeat(200);
+        for width in [80, 120, 192] {
+            let buffer = render_app(&mut app, width, 54);
+            assert!(buffer_contains(&buffer, "n…"), "name at {width}");
+            assert!(width == 80 || buffer_contains(&buffer, "b… "), "{width}");
+        }
+    }
+
+    #[test]
+    fn help_modal_keeps_its_text_off_the_frame_when_there_is_room() {
+        let buffer = render_app(&mut test_app_in_help_mode(), 192, 54);
+        let (_, title) = position(&buffer, "Keyboard help");
+        let (left, _) = position(&buffer, "┌");
+        let (x, y) = position(&buffer, "Navigation");
+        assert!(x >= left + 4, "{left} {x}");
+        assert_eq!(y, title + 2, "a blank row below the title");
+        let close = buffer_lines(&buffer)[..52]
+            .iter()
+            .rposition(|line| line.contains("Esc / ? / F1 / q close help"))
+            .unwrap() as u16;
+        assert_eq!(buffer[(x, close - 1)].symbol(), " ");
     }
 
     #[test]

@@ -21,10 +21,12 @@ pub(super) struct DashboardLayout {
     pub workspaces: Workspaces,
     /// Whether there is height to spare for a blank row above the footer.
     pub airy: bool,
-    /// Whether there is space for padding inside the panes and a wider gap between them.
+    /// Whether there is space for a blank row above and below the text in the panes.
     pub roomy: bool,
     /// Columns kept free at both edges of the screen.
     pub margin: u16,
+    /// Columns between the edge of a pane and its text.
+    pub indent: u16,
     /// Columns between two panes.
     pub gap: u16,
     pub sidebar_width: u16,
@@ -40,6 +42,8 @@ pub(super) struct DashboardLayout {
 pub(super) const FOOTER_ROWS: u16 = 2;
 const MIN_LIST: u16 = 3;
 const MIN_CARDS: u16 = 3;
+/// What the card with repository facts takes with its padding.
+const ROOMY_CARDS: u16 = 11;
 
 /// Rows of the figure band: padding, label, figure and remark, and a blank row when roomy.
 pub(super) fn band_rows(roomy: bool) -> u16 {
@@ -54,8 +58,15 @@ pub(super) fn dashboard_layout(
     workspace_columns: usize,
 ) -> DashboardLayout {
     let airy = rows >= 32;
-    let roomy = columns >= 200 && rows >= 56;
-    let (margin, gap) = if roomy { (1, 2) } else { (0, 1) };
+    let roomy = columns >= 150 && rows >= 42;
+    // Below this width every column is needed for text.
+    let (margin, indent, gap) = if roomy {
+        (2, 3, 2)
+    } else if columns >= 112 {
+        (1, 2, 1)
+    } else {
+        (0, 1, 1)
+    };
     let header_rows = if columns >= 112 { 1 } else { 2 };
     let figures = if rows < 18 {
         Figures::Hidden
@@ -101,7 +112,8 @@ pub(super) fn dashboard_layout(
         (body_rows, 0)
     } else {
         // The list is what the dashboard is for; the details keep enough to be read.
-        let cards = (shared / 3).max(MIN_CARDS);
+        let least = if roomy { ROOMY_CARDS } else { MIN_CARDS };
+        let cards = (shared / 3).max(least);
         let list = shared - cards;
         (list, shared - list)
     };
@@ -117,6 +129,7 @@ pub(super) fn dashboard_layout(
         airy,
         roomy,
         margin,
+        indent,
         gap,
         sidebar_width,
         main_width,
@@ -226,12 +239,13 @@ mod tests {
         assert_eq!(wide.header_rows, 1);
         assert_eq!(wide.figures, Figures::Band);
         assert_eq!(wide.workspaces, Workspaces::Sidebar);
-        assert!(wide.list_rows >= 2 * wide.card_rows);
+        assert!(wide.list_rows + 1 >= 2 * wide.card_rows);
+        assert!(wide.roomy);
         assert!(wide.facts_width > 0);
 
         let none = dashboard_layout(160, 45, 0);
         assert_eq!(none.workspaces, Workspaces::Hidden);
-        assert_eq!(none.main_width, 160);
+        assert_eq!(none.main_width, 160 - 2 * none.margin);
     }
 
     #[test]

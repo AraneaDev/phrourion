@@ -434,7 +434,7 @@ mod tests {
         let healthy = render(1);
         let attention = render(2);
         let recovered = render(3);
-        assert!(loading.contains(concat!("◈ phrourion v", env!("CARGO_PKG_VERSION"))));
+        assert!(loading.contains(concat!("守  phrourion v", env!("CARGO_PKG_VERSION"))));
         assert!(loading.contains("loading"));
         assert!(healthy.contains("all clear"));
         assert!(attention.contains("CI failed"));
