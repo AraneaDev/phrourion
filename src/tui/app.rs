@@ -1,6 +1,6 @@
-use super::cache::cached;
 use crate::{
     auth::AuthAccount,
+    cache::cached,
     git::{CheckoutPreview, LocalState, PullPreview},
     model::{Item, Observation, ProviderKind, RemoteState, Repo, clean},
     pull::PullResult,

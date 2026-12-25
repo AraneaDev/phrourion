@@ -1,16 +1,16 @@
 use super::{
     app::{App, AttentionPriority, AuthField, Mode, PendingPreview, PullPlan, RowState},
-    cache::save_cache,
     draw::draw,
     path_input,
 };
 use crate::{
     auth::{self, AuthAccount, CredentialStore, KeyringCredentialStore},
+    cache::save_cache,
     git::{self, CheckoutPreview, LocalState, Prepared, PullPreview},
     model::{Observation, ProviderKind, RemoteState, Repo, clean},
     provider,
     pull::{self, PullResult},
-    registry,
+    registry, remote,
 };
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -371,11 +371,12 @@ pub(super) async fn event_loop(
             if Instant::now() >= row.next_remote && !row.remote_busy {
                 row.remote_busy = true;
                 let repo = row.repo.clone();
+                let previous = row.remote.clone();
                 let tx = tx.clone();
                 let semaphore = semaphore.clone();
                 tasks.spawn(async move {
                     let _permit = semaphore.acquire().await.unwrap();
-                    let state = provider::adapter(&repo.identity.kind).snapshot(&repo).await;
+                    let state = remote::observe(&repo, &previous).await;
                     let _ = tx.send(Message::Remote(repo.id, Box::new(state)));
                 });
             }

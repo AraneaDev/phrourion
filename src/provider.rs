@@ -1,8 +1,8 @@
 //! Hosting adapters return neutral records. No hosting-specific types reach the UI.
 use crate::{
     auth::{KeyringCredentialStore, resolve_credential},
-    command,
-    model::{Item, Observation, ProviderKind, RemoteState, Repo},
+    command, failure,
+    model::{Failure, FailureSource, Item, Observation, Origin, ProviderKind, RemoteState, Repo},
     provider_http::{Auth, HttpClient},
 };
 use anyhow::{Context, Result};
@@ -11,8 +11,19 @@ use std::{future::Future, pin::Pin, time::Duration};
 
 pub type SnapshotFuture<'a> = Pin<Box<dyn Future<Output = RemoteState> + Send + 'a>>;
 
+pub type FailureFuture<'a> = Pin<Box<dyn Future<Output = Failure> + Send + 'a>>;
+
 pub trait RemoteProvider: Send + Sync {
     fn snapshot<'a>(&'a self, repo: &'a Repo) -> SnapshotFuture<'a>;
+    /// Finds out why this check or run of the repository failed.
+    fn failure<'a>(&'a self, _: &'a Repo, _: &'a Item) -> FailureFuture<'a> {
+        Box::pin(async {
+            Failure::noted(
+                "Errors of this provider are not read yet; see its page",
+                true,
+            )
+        })
+    }
 }
 
 pub fn adapter(kind: &ProviderKind) -> Box<dyn RemoteProvider> {
@@ -71,6 +82,16 @@ fn is_rate_limited(error: &str) -> bool {
 }
 
 async fn gh_api(repo: &Repo, endpoint: &str, pages: bool) -> Result<Value> {
+    let extra: &[&str] = if pages {
+        &["--paginate", "--slurp"]
+    } else {
+        &[]
+    };
+    let text = gh_text(repo, endpoint, extra).await?;
+    serde_json::from_str(&text).context("Invalid provider JSON")
+}
+
+async fn gh_text(repo: &Repo, endpoint: &str, extra: &[&str]) -> Result<String> {
     let executable = std::env::var("PHROURION_GH").unwrap_or_else(|_| "gh".into());
     let mut args = vec![
         "api",
@@ -80,15 +101,13 @@ async fn gh_api(repo: &Repo, endpoint: &str, pages: bool) -> Result<Value> {
         "GET",
         endpoint,
     ];
-    if pages {
-        args.extend(["--paginate", "--slurp"]);
-    }
+    args.extend(extra);
     let mut backoff = initial_backoff();
     let mut attempts_left = RATE_LIMIT_ATTEMPTS;
     loop {
         attempts_left -= 1;
         match command::run(&executable, &args, &repo.path).await {
-            Ok(text) => return serde_json::from_str(&text).context("Invalid provider JSON"),
+            Ok(text) => return Ok(text),
             Err(e) if attempts_left > 0 && is_rate_limited(&e.to_string()) => {
                 tokio::time::sleep(backoff).await;
                 backoff *= 2;
@@ -118,21 +137,199 @@ fn github_base_url(host: &str) -> String {
     })
 }
 
-async fn api(repo: &Repo, endpoint: &str, pages: bool) -> Result<Value> {
+/// The client for GitHub's API, unless there is no token and `gh` has to ask.
+fn http_client(repo: &Repo) -> Result<Option<HttpClient>> {
     let credential = resolve_credential(
         &KeyringCredentialStore,
         ProviderKind::Github,
         &repo.identity.host,
         None,
     )?;
-    if let Some(token) = credential.secret() {
-        let client = HttpClient::new(
-            &github_base_url(&repo.identity.host),
-            Auth::Bearer(token.into()),
-        )?;
-        return http_api(&client, endpoint, pages).await;
+    credential
+        .secret()
+        .map(|token| {
+            HttpClient::new(
+                &github_base_url(&repo.identity.host),
+                Auth::Bearer(token.into()),
+            )
+        })
+        .transpose()
+}
+
+async fn api(repo: &Repo, endpoint: &str, pages: bool) -> Result<Value> {
+    match http_client(repo)? {
+        Some(client) => http_api(&client, endpoint, pages).await,
+        None => gh_api(repo, endpoint, pages).await,
     }
-    gh_api(repo, endpoint, pages).await
+}
+
+async fn job_log(repo: &Repo, id: u64) -> Result<Vec<u8>> {
+    let endpoint = format!("repos/{}/actions/jobs/{id}/logs", repo.identity.project);
+    if let Some(client) = http_client(repo)? {
+        return client.get_bytes(&endpoint, LOG_DOWNLOAD).await;
+    }
+    // Newer versions of gh refuse escape codes without this, older ones do not know it.
+    const ALLOW: &str = "--allow-escape-sequences";
+    let text = match gh_text(repo, &endpoint, &[]).await {
+        Err(error) if error.to_string().contains(ALLOW) => {
+            gh_text(repo, &endpoint, &[ALLOW]).await?
+        }
+        result => result?,
+    };
+    Ok(text.into_bytes())
+}
+
+/// Whether the provider answered that this does not exist, or no longer.
+fn is_gone(error: &anyhow::Error) -> bool {
+    let text = format!("{error:#}");
+    text.contains("HTTP 404") || text.contains("HTTP 410")
+}
+
+/// Puts together what a provider said about a failed job.
+pub(crate) fn explain(
+    job: Option<String>,
+    step: Option<String>,
+    annotations: Result<Vec<Value>>,
+    log: Result<Vec<u8>>,
+) -> Failure {
+    let mut complete = true;
+    let mut note = None;
+    let annotated = match annotations {
+        Ok(rows) => failure::from_annotations(&rows),
+        Err(error) => {
+            complete &= is_gone(&error);
+            None
+        }
+    };
+    let log = match log {
+        Ok(log) => Some(failure::tail(&log)).filter(|log| !log.is_empty()),
+        Err(error) => {
+            complete &= is_gone(&error);
+            note = Some(if is_gone(&error) {
+                "The log is not available".to_string()
+            } else if format!("{error:#}").contains("HTTP 403") {
+                "No access to the log".to_string()
+            } else {
+                format!("The log could not be read: {error:#}")
+            });
+            None
+        }
+    };
+    let (message, location, source) = if let Some((message, location)) = annotated {
+        (Some(message), location, FailureSource::Annotation)
+    } else if let Some(message) = log.as_deref().and_then(failure::from_log) {
+        (Some(message), None, FailureSource::Log)
+    } else {
+        (None, None, FailureSource::None)
+    };
+    Failure {
+        job,
+        step,
+        message,
+        location,
+        source,
+        log,
+        note,
+        complete,
+    }
+}
+
+/// The step at which a job failed.
+fn failed_step(job: &Value) -> Option<String> {
+    job["steps"]
+        .as_array()?
+        .iter()
+        .find(|step| is_failed(step))
+        .and_then(|step| step["name"].as_str())
+        .map(str::to_string)
+}
+
+fn is_failed(v: &Value) -> bool {
+    matches!(
+        v["conclusion"].as_str(),
+        Some("failure" | "timed_out" | "cancelled")
+    )
+}
+
+async fn job_failure(repo: &Repo, id: u64) -> Failure {
+    let base = format!("repos/{}", repo.identity.project);
+    let (job, rows, log) = (
+        format!("{base}/actions/jobs/{id}"),
+        format!("{base}/check-runs/{id}/annotations?per_page=100"),
+        job_log(repo, id),
+    );
+    let (job, rows, log) = tokio::join!(api(repo, &job, false), api(repo, &rows, true), log);
+    let rows = rows.and_then(|rows| flatten_pages(rows, None));
+    let job_known = job.as_ref().map_or_else(is_gone, |_| true);
+    let job = job.unwrap_or_default();
+    let mut failure = explain(
+        job["name"].as_str().map(str::to_string),
+        failed_step(&job),
+        rows,
+        log,
+    );
+    failure.complete &= job_known;
+    failure
+}
+
+async fn run_failure(repo: &Repo, id: u64) -> Failure {
+    let endpoint = format!(
+        "repos/{}/actions/runs/{id}/jobs?per_page=100",
+        repo.identity.project
+    );
+    let jobs = api(repo, &endpoint, true)
+        .await
+        .and_then(|jobs| flatten_pages(jobs, Some("jobs")));
+    let jobs = match jobs {
+        Ok(jobs) => jobs,
+        Err(error) => {
+            return Failure::noted(format!("The jobs could not be read: {error:#}"), false);
+        }
+    };
+    // A job that failed says more than the ones cancelled because of it.
+    let job = jobs
+        .iter()
+        .find(|job| job["conclusion"] == "failure")
+        .or_else(|| jobs.iter().find(|job| is_failed(job)));
+    match job.and_then(|job| job["id"].as_u64()) {
+        Some(job) => job_failure(repo, job).await,
+        None => Failure::noted("The run failed without a failed job", true),
+    }
+}
+
+fn check_origin(v: &Value) -> Option<Origin> {
+    let id = v["id"].as_u64()?;
+    Some(if v["app"]["slug"] == "github-actions" {
+        Origin::Job(id)
+    } else {
+        Origin::Check(id)
+    })
+}
+
+/// How much of a log is downloaded at most, counted from its end.
+pub(crate) const LOG_DOWNLOAD: usize = 4 * 1024 * 1024;
+pub(crate) const OTHER_SERVICE: &str = "Reported by another service; its page has the details";
+
+async fn check_failure(repo: &Repo, id: u64) -> Failure {
+    let endpoint = format!(
+        "repos/{}/check-runs/{id}/annotations?per_page=100",
+        repo.identity.project
+    );
+    let rows = api(repo, &endpoint, true)
+        .await
+        .and_then(|rows| flatten_pages(rows, None));
+    let mut failure = explain(None, None, rows, Ok(Vec::new()));
+    failure.note = Some(OTHER_SERVICE.into());
+    failure
+}
+
+async fn github_failure(repo: &Repo, item: &Item) -> Failure {
+    match item.origin {
+        Some(Origin::Job(id)) => job_failure(repo, id).await,
+        Some(Origin::Run(id)) => run_failure(repo, id).await,
+        Some(Origin::Check(id)) => check_failure(repo, id).await,
+        Some(Origin::Status(_)) | None => Failure::noted(OTHER_SERVICE, true),
+    }
 }
 
 pub fn flatten_pages(value: Value, key: Option<&str>) -> Result<Vec<Value>> {
@@ -263,11 +460,16 @@ fn run_item(v: &Value) -> Item {
             text(v, "conclusion"),
             text(v, "head_sha")
         ),
+        origin: v["id"].as_u64().map(Origin::Run),
         ..Default::default()
     }
 }
 
 impl RemoteProvider for Github {
+    fn failure<'a>(&'a self, repo: &'a Repo, item: &'a Item) -> FailureFuture<'a> {
+        Box::pin(github_failure(repo, item))
+    }
+
     fn snapshot<'a>(&'a self, repo: &'a Repo) -> SnapshotFuture<'a> {
         Box::pin(async move {
             let base = format!("repos/{}", repo.identity.project);
@@ -421,6 +623,7 @@ impl RemoteProvider for Github {
                                             text(v, "status"),
                                             text(v, "conclusion")
                                         ),
+                                        origin: check_origin(v),
                                         ..Default::default()
                                     })
                                     .collect();
@@ -428,6 +631,7 @@ impl RemoteProvider for Github {
                                     title: text(v, "context"),
                                     url: text(v, "target_url"),
                                     detail: format!("{} | {sha}", text(v, "state")),
+                                    origin: v["id"].as_u64().map(Origin::Status),
                                     ..Default::default()
                                 }));
                                 Observation::success(items)
@@ -525,16 +729,21 @@ mod tests {
         }
     }
 
+    // Written by a child process. A handle of our own could be inherited by a process
+    // that another test is just starting, and a file open for writing cannot be run.
     fn write_executable(dir: &std::path::Path, name: &str, contents: &str) -> std::path::PathBuf {
+        use std::io::Write;
         let path = dir.join(name);
-        std::fs::write(&path, contents).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut perms = std::fs::metadata(&path).unwrap().permissions();
-            perms.set_mode(0o755);
-            std::fs::set_permissions(&path, perms).unwrap();
-        }
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+            .arg(&path)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(contents.as_bytes()).unwrap();
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
         path
     }
 
@@ -1153,5 +1362,131 @@ esac
         repo.identity.host = "example.com".into();
         repo.identity.project = "org/repo".into();
         assert_eq!(repo_url(&repo), Some("https://example.com/org/repo".into()));
+    }
+
+    // Answers like fake_gh, and with an error and exit code 1 for the endpoints in `refused`.
+    // Every endpoint asked for is added to the file `calls`.
+    fn failing_job_gh(dir: &std::path::Path, refused: &[(&str, &str)]) -> std::path::PathBuf {
+        let mut script = String::from("#!/bin/sh\necho \"$6 $7\" >> calls\ncase \"$6 $7\" in\n");
+        for (pattern, error) in refused {
+            script.push_str(&format!("  {pattern}) echo '{error}' >&2; exit 1 ;;\n"));
+        }
+        let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/github");
+        script.push_str(&format!(
+            r#"  */actions/jobs/7/logs*) cat '{fixtures}/job.log' ;;
+  */actions/jobs/7*) echo '{{"name":"validate","steps":[{{"name":"Run npm ci","conclusion":"success"}},{{"name":"Run npm test","conclusion":"failure"}}]}}' ;;
+  */check-runs/7/annotations*) printf '['; cat '{fixtures}/annotations.json'; printf ']' ;;
+  */actions/runs/9/jobs*) echo '[{{"jobs":[{{"id":6,"conclusion":"success"}},{{"id":7,"conclusion":"failure"}}]}}]' ;;
+  */actions/runs/8/jobs*) echo '[{{"jobs":[]}}]' ;;
+  *) echo "unexpected $6" >&2; exit 1 ;;
+esac
+"#
+        ));
+        write_executable(dir, "gh", &script)
+    }
+
+    async fn github_failure(origin: Origin, refused: &[(&str, &str)]) -> (Failure, String) {
+        let _guard = GH_ENV_LOCK.lock().await;
+        let dir = tempfile::tempdir().unwrap();
+        let gh = failing_job_gh(dir.path(), refused);
+        let mut repo = test_repo();
+        repo.path = dir.path().into();
+        let item = Item {
+            title: "validate".into(),
+            detail: "completed failure | abc".into(),
+            origin: Some(origin),
+            ..Item::default()
+        };
+        let failure = with_fake_gh(&gh, Github.failure(&repo, &item)).await;
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap_or_default();
+        (failure, calls)
+    }
+
+    #[tokio::test]
+    async fn a_failed_job_gives_step_error_place_and_log() {
+        let (failure, _) = github_failure(Origin::Job(7), &[]).await;
+        assert_eq!(failure.job.as_deref(), Some("validate"));
+        assert_eq!(failure.step.as_deref(), Some("Run npm test"));
+        assert_eq!(
+            failure.message.as_deref(),
+            Some("Error: a tagged pin requires a replacement tag")
+        );
+        assert_eq!(failure.location.as_deref(), Some("src/bump-pins.ts:40"));
+        assert_eq!(failure.source, FailureSource::Annotation);
+        assert!(failure.log.unwrap().contains("Failed Tests 1"));
+        assert!(failure.complete && failure.note.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_log_is_used_when_annotations_are_missing() {
+        let refused = [("*/annotations*", "gh: Not Found (HTTP 404)")];
+        let (failure, _) = github_failure(Origin::Job(7), &refused).await;
+        assert_eq!(failure.source, FailureSource::Log);
+        assert_eq!(
+            failure.message.as_deref(),
+            Some("Error: a tagged pin requires a replacement tag")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_403_log_is_named_and_tried_again_later() {
+        let refused = [("*/logs*", "gh: Resource not accessible (HTTP 403)")];
+        let (failure, _) = github_failure(Origin::Job(7), &refused).await;
+        assert_eq!(failure.source, FailureSource::Annotation);
+        assert_eq!(failure.note.as_deref(), Some("No access to the log"));
+        assert!(failure.log.is_none() && !failure.complete);
+    }
+
+    #[tokio::test]
+    async fn escape_codes_are_allowed_only_when_gh_asks_for_it() {
+        let (_, calls) = github_failure(Origin::Job(7), &[]).await;
+        assert!(!calls.contains("--allow-escape-sequences"), "{calls}");
+        let refused = [(
+            "*\"/logs \"",
+            "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway",
+        )];
+        let (failure, calls) = github_failure(Origin::Job(7), &refused).await;
+        assert!(calls.contains("/logs --allow-escape-sequences"), "{calls}");
+        assert!(failure.log.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_failed_run_is_explained_by_its_failed_job() {
+        let (failure, _) = github_failure(Origin::Run(9), &[]).await;
+        assert_eq!(failure.step.as_deref(), Some("Run npm test"));
+    }
+
+    #[tokio::test]
+    async fn a_run_without_jobs_says_so() {
+        let (failure, _) = github_failure(Origin::Run(8), &[]).await;
+        assert_eq!(failure.source, FailureSource::None);
+        assert_eq!(
+            failure.note.as_deref(),
+            Some("The run failed without a failed job")
+        );
+        assert!(failure.complete);
+    }
+
+    #[tokio::test]
+    async fn checks_of_another_service_get_no_invented_error() {
+        let (failure, calls) = github_failure(Origin::Status(7), &[]).await;
+        assert_eq!(calls, "");
+        assert!(failure.message.is_none() && failure.log.is_none());
+        assert_eq!(
+            failure.note.as_deref(),
+            Some("Reported by another service; its page has the details")
+        );
+        // A check run of another app can still carry annotations, but has no job.
+        let (failure, calls) = github_failure(Origin::Check(7), &[]).await;
+        assert!(!calls.contains("actions/jobs"), "{calls}");
+        assert_eq!(failure.source, FailureSource::Annotation);
+    }
+
+    #[test]
+    fn check_runs_remember_who_made_them() {
+        let run = |slug: &str| json!({"id": 7, "app": {"slug": slug}});
+        assert_eq!(check_origin(&run("github-actions")), Some(Origin::Job(7)));
+        assert_eq!(check_origin(&run("codecov")), Some(Origin::Check(7)));
+        assert_eq!(check_origin(&json!({})), None);
     }
 }

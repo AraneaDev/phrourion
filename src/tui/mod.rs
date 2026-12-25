@@ -1,5 +1,4 @@
 mod app;
-mod cache;
 #[path = "kit/colours.rs"]
 mod colours;
 mod draw;
@@ -29,7 +28,6 @@ mod tests {
     use super::*;
     use super::{
         app::{AttentionPriority, known_count},
-        cache::CACHE_PLACEHOLDER,
         draw::{
             CellState, action_message, animation_frame, attention_priority_color, cell_state,
             ci_color, ci_label, count, count_color, count_color_combined, health_bar, health_glyph,
@@ -43,6 +41,7 @@ mod tests {
         },
     };
     use crate::{
+        cache::CACHE_PLACEHOLDER,
         git::{CheckoutPreview, LocalState, Prepared, PullPreview},
         model::{Observation, RemoteState, Repo},
         registry::Registry,

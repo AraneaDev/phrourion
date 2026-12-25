@@ -9,7 +9,7 @@ use std::{
 // own fetch resolves it one way or the other. Rendering code checks for this
 // exact string to distinguish it from a real fetch failure, so a repo that
 // hasn't actually failed this session isn't shown as errored.
-pub(super) const CACHE_PLACEHOLDER: &str = "Cached; awaiting refresh";
+pub(crate) const CACHE_PLACEHOLDER: &str = "Cached; awaiting refresh";
 
 fn cache_path(repo: &Repo) -> Option<PathBuf> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -24,7 +24,7 @@ fn cache_path(repo: &Repo) -> Option<PathBuf> {
     )
 }
 
-pub(super) fn cached(repo: &Repo) -> RemoteState {
+pub(crate) fn cached(repo: &Repo) -> RemoteState {
     let state: Option<RemoteState> = cache_path(repo)
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|s| serde_json::from_slice(&s).ok());
@@ -47,7 +47,7 @@ pub(super) fn cached(repo: &Repo) -> RemoteState {
     }
 }
 
-pub(super) fn save_cache(repo: &Repo, state: &RemoteState) {
+pub(crate) fn save_cache(repo: &Repo, state: &RemoteState) {
     if let Some(path) = cache_path(repo) {
         let result = (|| -> Result<()> {
             use std::io::Write;

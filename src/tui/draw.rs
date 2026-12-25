@@ -1,7 +1,6 @@
 use super::theme::THEME;
 use super::{
     app::{App, AttentionPriority, AuthField, Mode, RowState, ci_failed_confirmed, known_count},
-    cache::CACHE_PLACEHOLDER,
     keys,
     layout::{
         DashboardLayout, FOOTER_ROWS, Figures, Workspaces, band_rows, dashboard_layout,
@@ -9,6 +8,7 @@ use super::{
     },
 };
 use crate::{
+    cache::CACHE_PLACEHOLDER,
     model::{Observation, RemoteState, clean},
     pull::{self, Outcome, PullResult},
 };

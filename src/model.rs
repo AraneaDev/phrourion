@@ -75,8 +75,13 @@ const FAIL_MARKERS: &[&str] = &[
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Origin {
+    /// A job of the provider's own CI, which has a log.
     Job(u64),
+    /// A check of another app, which can have annotations.
+    Check(u64),
+    /// A workflow run.
     Run(u64),
+    /// A state that another service set on the commit.
     Status(u64),
 }
 
@@ -94,6 +99,19 @@ pub struct Failure {
     pub log: Option<String>,
     /// Why some of this is missing.
     pub note: Option<String>,
+    /// Whether everything there is to know was read, so it need not be asked again.
+    pub complete: bool,
+}
+
+impl Failure {
+    /// A failure about which nothing more is known than this.
+    pub fn noted(note: impl Into<String>, complete: bool) -> Self {
+        Self {
+            note: Some(note.into()),
+            complete,
+            ..Self::default()
+        }
+    }
 }
 
 /// Where the message comes from. One from the log is a guess.

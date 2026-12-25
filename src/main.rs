@@ -4,7 +4,7 @@ use phrourion::{
     auth::{self, CredentialSource, CredentialStore, KeyringCredentialStore},
     git,
     model::{ProviderKind, Repo},
-    provider, pull, registry, terminal, tui,
+    pull, registry, remote, terminal, tui,
 };
 use std::{
     io::{IsTerminal, Read},
@@ -294,7 +294,7 @@ async fn main() -> Result<()> {
                     Err(e) => serde_json::json!({"error":e.to_string()}),
                 };
                 let remote_state = if remote {
-                    Some(provider::adapter(&repo.identity.kind).snapshot(&repo).await)
+                    Some(remote::observe_cached(&repo).await)
                 } else {
                     None
                 };
