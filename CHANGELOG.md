@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/AraneaDev/phrourion/compare/v1.1.0...v1.1.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* take the colours from the shared AraneaDev UI kit ([#62](https://github.com/AraneaDev/phrourion/issues/62)) ([5883728](https://github.com/AraneaDev/phrourion/commit/58837288b89a0b16f358eaf90f4d833c90bfcac2))
+
 ## [1.1.0](https://github.com/AraneaDev/phrourion/compare/v1.0.0...v1.1.0) (2026-12-24)
 
 ### Features
