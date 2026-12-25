@@ -1,4 +1,8 @@
-use phrourion::{git, registry};
+use phrourion::{
+    git,
+    pull::{self, Outcome, PullResult},
+    registry,
+};
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -324,4 +328,156 @@ fn remote_urls_strip_credentials_and_support_nested_namespaces() {
         )
         .is_ok()
     );
+}
+
+async fn registered(path: &Path, name: &str) -> phrourion::model::Repo {
+    let mut repo = registry::entry(path, None, None).await.unwrap();
+    repo.name = name.into();
+    repo
+}
+
+/// Prepares every checkout and pulls the ones that are ready, as `phro pull` does.
+async fn pull_all(repos: Vec<phrourion::model::Repo>) -> Vec<PullResult> {
+    let mut results = Vec::new();
+    let mut ready = Vec::new();
+    for (repo, prepared) in pull::prepare_all(repos).await {
+        match prepared {
+            Ok(git::Prepared::Ready(preview)) => ready.push(*preview),
+            other => results.push(PullResult::prepared(&repo, &other)),
+        }
+    }
+    results.extend(pull::apply_all(ready).await);
+    results
+}
+
+#[tokio::test]
+async fn each_outcome_is_reported() {
+    let (behind, current, dirty, gone) = (
+        Fixture::new(),
+        Fixture::new(),
+        Fixture::new(),
+        Fixture::new(),
+    );
+    let repos = vec![
+        registered(&behind.b, "behind").await,
+        registered(&current.b, "current").await,
+        registered(&dirty.b, "dirty").await,
+        registered(&gone.b, "gone").await,
+    ];
+    behind.advance();
+    let from = git_cmd(&behind.b, &["rev-parse", "HEAD"]);
+    let to = git_cmd(&behind.a, &["rev-parse", "HEAD"]);
+    dirty.advance();
+    std::fs::write(dirty.b.join("mine.txt"), "mine").unwrap();
+    std::fs::remove_dir_all(gone.b.parent().unwrap().join("remote.git")).unwrap();
+
+    let prepared = pull::prepare_all(repos.clone()).await;
+    let names: Vec<_> = prepared
+        .iter()
+        .map(|(repo, _)| repo.name.as_str())
+        .collect();
+    assert_eq!(names, ["behind", "current", "dirty", "gone"]);
+    assert_eq!(
+        PullResult::prepared(&prepared[0].0, &prepared[0].1).outcome,
+        Outcome::Ready { commits: 1 }
+    );
+
+    let results = pull_all(repos).await;
+    let outcome = |name: &str| &results.iter().find(|r| r.name == name).unwrap().outcome;
+    assert_eq!(*outcome("behind"), Outcome::Pulled { from, to });
+    assert_eq!(*outcome("current"), Outcome::UpToDate);
+    assert_eq!(
+        *outcome("dirty"),
+        Outcome::Skipped {
+            reason: "Working tree has uncommitted or untracked changes".into()
+        }
+    );
+    assert!(matches!(outcome("gone"), Outcome::Failed { .. }));
+}
+
+#[tokio::test]
+async fn one_failure_does_not_stop_the_rest() {
+    let (gone, behind) = (Fixture::new(), Fixture::new());
+    let repos = vec![
+        registered(&gone.b, "gone").await,
+        registered(&behind.b, "behind").await,
+    ];
+    behind.advance();
+    std::fs::remove_dir_all(gone.b.parent().unwrap().join("remote.git")).unwrap();
+    pull_all(repos).await;
+    assert!(behind.b.join("new.txt").exists());
+}
+
+#[tokio::test]
+async fn skipped_checkouts_keep_head_and_files() {
+    let (dirty, diverged) = (Fixture::new(), Fixture::new());
+    let repos = vec![
+        registered(&dirty.b, "dirty").await,
+        registered(&diverged.b, "diverged").await,
+    ];
+    dirty.advance();
+    diverged.advance();
+    std::fs::write(dirty.b.join("mine.txt"), "mine").unwrap();
+    git_cmd(&diverged.b, &["commit", "--allow-empty", "-m", "local"]);
+    let heads = [&dirty.b, &diverged.b].map(|path| git_cmd(path, &["rev-parse", "HEAD"]));
+    for result in pull_all(repos).await {
+        assert!(
+            matches!(result.outcome, Outcome::Skipped { .. }),
+            "{result:?}"
+        );
+    }
+    assert_eq!(
+        [&dirty.b, &diverged.b].map(|path| git_cmd(path, &["rev-parse", "HEAD"])),
+        heads
+    );
+    assert_eq!(
+        std::fs::read_to_string(dirty.b.join("mine.txt")).unwrap(),
+        "mine"
+    );
+    assert!(!dirty.b.join("new.txt").exists() && !diverged.b.join("new.txt").exists());
+}
+
+#[tokio::test]
+async fn a_checkout_changed_after_prepare_is_skipped() {
+    let f = Fixture::new();
+    f.advance();
+    let repo = registered(&f.b, "b").await;
+    let Ok(git::Prepared::Ready(preview)) = git::prepare(&repo).await else {
+        panic!("one commit is incoming");
+    };
+    std::fs::write(f.b.join("mine.txt"), "mine").unwrap();
+    let results = pull::apply_all(vec![*preview]).await;
+    assert!(
+        matches!(results[0].outcome, Outcome::Skipped { .. }),
+        "{results:?}"
+    );
+    assert!(!f.b.join("new.txt").exists());
+}
+
+#[test]
+fn outcomes_carry_a_status_in_json() {
+    let json = |outcome| serde_json::to_value::<Outcome>(outcome).unwrap();
+    assert_eq!(json(Outcome::UpToDate)["status"], "up-to-date");
+    assert_eq!(json(Outcome::Ready { commits: 2 })["commits"], 2);
+}
+
+#[tokio::test]
+async fn pulling_several_waits_for_a_fetch_that_is_just_ending() {
+    use fs2::FileExt;
+    let f = Fixture::new();
+    f.advance();
+    let repo = registered(&f.b, "b").await;
+    let held = std::fs::File::create(f.b.join(".git/phrourion.lock")).unwrap();
+    held.lock_exclusive().unwrap();
+    // The single pull keeps refusing right away.
+    assert!(git::preview(&repo).await.is_err());
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        FileExt::unlock(&held).unwrap();
+    });
+    assert!(matches!(
+        git::prepare(&repo).await,
+        Ok(git::Prepared::Ready(_))
+    ));
+    release.await.unwrap();
 }
