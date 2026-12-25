@@ -10,6 +10,7 @@ use super::{
 use crate::{
     cache::CACHE_PLACEHOLDER,
     model::{Observation, RemoteState, clean},
+    problems::{Kind, problems},
     pull::{self, Outcome, PullResult},
 };
 use ratatui::{
@@ -348,6 +349,10 @@ const HELP_COLUMN_GAP: u16 = 3;
 const HELP_TWO_COLUMN_MIN_WIDTH: u16 = 96;
 
 pub(super) fn help_rect(area: Rect, content_height: u16) -> Rect {
+    dialog_rect(area, HELP_MAX_WIDTH, content_height)
+}
+
+fn dialog_rect(area: Rect, max_width: u16, content_height: u16) -> Rect {
     let available_width = if area.width > 2 {
         area.width - 2
     } else {
@@ -358,7 +363,7 @@ pub(super) fn help_rect(area: Rect, content_height: u16) -> Rect {
     } else {
         area.height
     };
-    let width = HELP_MAX_WIDTH.min(available_width);
+    let width = max_width.min(available_width);
     let height = content_height.saturating_add(3).min(available_height);
     Rect::new(
         area.x + area.width.saturating_sub(width) / 2,
@@ -612,12 +617,13 @@ fn draw_text_dialog(
     title: &str,
     lines: Vec<Line<'static>>,
     controls: &str,
+    max_width: u16,
     scroll: u16,
 ) -> u16 {
-    let width = help_rect(frame.area(), 0).width;
+    let width = dialog_rect(frame.area(), max_width, 0).width;
     let pad = 2.min(width.saturating_sub(2) / 8);
     let height = wrapped_line_count(&lines, width.saturating_sub(2 + 2 * pad));
-    let area = help_rect(frame.area(), height.saturating_add(1));
+    let area = dialog_rect(frame.area(), max_width, height.saturating_add(1));
     if area.height < 3 || area.width < 3 {
         return 0;
     }
@@ -703,7 +709,24 @@ fn draw_pull_plan(frame: &mut Frame, app: &mut App) {
         lines.push(Line::default());
         lines.push(Line::styled(format!("{up_to_date} up to date"), quiet()));
     }
-    plan.scroll = draw_text_dialog(frame, &title, lines, "y pull · n cancel", plan.scroll);
+    let controls = "y pull · n cancel";
+    plan.scroll = draw_text_dialog(frame, &title, lines, controls, HELP_MAX_WIDTH, plan.scroll);
+}
+
+fn draw_log(frame: &mut Frame, app: &mut App) {
+    let Mode::Log { text, scroll } = &mut app.mode else {
+        return;
+    };
+    let lines = text.iter().map(|line| Line::from(line.clone())).collect();
+    // Logs have long lines, so this takes the width there is.
+    *scroll = draw_text_dialog(
+        frame,
+        "Failed checks",
+        lines,
+        "Esc close",
+        u16::MAX,
+        *scroll,
+    );
 }
 
 /// What a pane is filled with, if the terminal has backgrounds.
@@ -1133,6 +1156,8 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
     let narrow = area.width < 110;
     struct RowText {
         name: String,
+        /// The job behind a failed check, shown when there is room.
+        failed_job: Option<String>,
         attention: String,
         attention_color: Color,
         branch: String,
@@ -1186,6 +1211,7 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
             let (attention_priority, attention) = r.attention();
             RowText {
                 name: clean(&r.repo.name),
+                failed_job: r.failed_job().filter(|_| attention == "CI failed"),
                 attention,
                 attention_color: attention_priority_color(attention_priority),
                 branch,
@@ -1267,6 +1293,20 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
         Constraint::Length(name) => (name, rest.saturating_sub(name)),
         _ => (rest, 0),
     };
+    // What a long branch does not need tells which job failed.
+    let branch_width = column_width("BRANCH", |r| &r.branch).min(30);
+    let spare = branch_columns.saturating_sub(branch_width);
+    let detail_width = row_texts
+        .iter()
+        .filter_map(|r| r.failed_job.as_ref())
+        .map(|job| Span::raw(format!("CI failed · {job}")).width() as u16)
+        .max()
+        .map_or(0, |wanted| {
+            wanted.saturating_sub(attention_width).min(spare)
+        });
+    let detail_width = if detail_width < 12 { 0 } else { detail_width };
+    let branch_columns = branch_columns - detail_width;
+    widths[1] = Constraint::Length(attention_width + detail_width);
     widths.extend(fixed.into_iter().map(Constraint::Length));
 
     let rows = row_texts.into_iter().enumerate().map(|(index, r)| {
@@ -1294,7 +1334,14 @@ fn draw_list(frame: &mut Frame, app: &App, visible: &[usize], area: Rect, roomy:
                     name_style,
                 ),
             ])),
-            Cell::from(r.attention).style(tone(r.attention_color)),
+            Cell::from(match r.failed_job.filter(|_| detail_width > 0) {
+                Some(job) => fit(
+                    &format!("{} · {job}", r.attention),
+                    (attention_width + detail_width).into(),
+                ),
+                None => r.attention,
+            })
+            .style(tone(r.attention_color)),
         ];
         // A calm row has nothing to say, so its state stays in the background.
         let state = if r.tone == THEME.accent {
@@ -1422,6 +1469,35 @@ const TABS: [&str; 6] = [
     "5 Releases",
     "6 Actions",
 ];
+
+/// The problems of the repository, for the top of the State tab.
+fn problem_lines(row: &RowState) -> Vec<Line<'static>> {
+    // Problems of Git itself follow with the local state.
+    let found: Vec<_> = problems(&row.local, &row.remote)
+        .into_iter()
+        .filter(|problem| problem.kind != Kind::LocalError)
+        .collect();
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let logs = found.iter().any(|problem| problem.failure.is_some());
+    let hint = if logs { "  e shows the log" } else { "" };
+    let mut lines = vec![Line::from(vec![
+        Span::styled("Problems", heading_style()),
+        Span::styled(hint, quiet()),
+    ])];
+    for problem in found {
+        let mut told = problem.lines().into_iter();
+        lines.extend(told.next().map(|heading| {
+            Line::from(vec![
+                Span::styled("● ", Style::default().fg(THEME.error)),
+                Span::raw(heading),
+            ])
+        }));
+        lines.extend(told.map(Line::from));
+    }
+    lines
+}
 
 fn tab_lines(app: &App, row: &RowState) -> Vec<Line<'static>> {
     let error = |text: &str| Line::styled(clean(text), Style::default().fg(THEME.error));
@@ -1607,6 +1683,10 @@ fn draw_cards(frame: &mut Frame, app: &App, row: &RowState, area: Rect, layout: 
     if !beside {
         lines = join_sections(vec![repository_facts(row), lines]);
     }
+    if app.tab == 0 {
+        // First, so that they show without scrolling on a small screen.
+        lines = join_sections(vec![problem_lines(row), lines]);
+    }
     draw_card_text(frame, lines, app.scroll, ", PageDown scrolls", parts[1]);
 }
 
@@ -1700,6 +1780,7 @@ fn prompt_line(app: &App) -> Option<Line<'static>> {
             warning,
         ),
         Mode::ConfirmAll(_) => ("Pull the listed repositories? y / n".into(), warning),
+        Mode::Log { .. } => ("Esc close / Up Down PageUp PageDown scroll".into(), accent),
         Mode::Checkout(s) => (
             format!(
                 "Checkout PR number: {}  [Enter preview / Esc cancel]",
@@ -1868,4 +1949,5 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_help_modal(frame, app);
     draw_accounts_modal(frame, app);
     draw_pull_plan(frame, app);
+    draw_log(frame, app);
 }

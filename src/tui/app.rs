@@ -3,6 +3,7 @@ use crate::{
     cache::cached,
     git::{CheckoutPreview, LocalState, PullPreview},
     model::{Item, Observation, ProviderKind, RemoteState, Repo, clean},
+    problems::problems,
     pull::PullResult,
     registry::{self, Registry},
 };
@@ -54,6 +55,18 @@ pub(super) enum AttentionPriority {
 }
 
 impl RowState {
+    /// The job and step behind "CI failed", if they are known.
+    pub(super) fn failed_job(&self) -> Option<String> {
+        let failed = self.remote.ci.data.iter().flatten();
+        let item = failed.into_iter().find(|item| item.failed())?;
+        let failure = item.failure.as_ref()?;
+        let job = clean(failure.job.as_ref().unwrap_or(&item.title));
+        Some(match &failure.step {
+            Some(step) => format!("{job} › {}", clean(step)),
+            None => job,
+        })
+    }
+
     pub(super) fn attention(&self) -> (AttentionPriority, String) {
         use AttentionPriority::*;
         let local = self
@@ -95,6 +108,11 @@ pub(super) enum Mode {
     Filter,
     Confirm(Box<PullPreview>),
     ConfirmAll(Box<PullPlan>),
+    /// The failures of one repository with the ends of their logs.
+    Log {
+        text: Vec<String>,
+        scroll: u16,
+    },
     Checkout(String),
     ConfirmCheckout(Box<CheckoutPreview>),
     Remove(String),
@@ -279,6 +297,31 @@ impl App {
             },
             other => other,
         };
+    }
+    /// Shows why the checks of the selected repository failed, from the end of the log.
+    pub(super) fn open_log(&mut self) {
+        let Some(row) = self.current().map(|i| &self.rows[i]) else {
+            return;
+        };
+        let mut text = Vec::new();
+        for problem in problems(&row.local, &row.remote) {
+            let Some(failure) = &problem.failure else {
+                continue;
+            };
+            if !text.is_empty() {
+                text.push(String::new());
+            }
+            text.extend(problem.lines());
+            text.push(String::new());
+            match &failure.log {
+                Some(log) => text.extend(log.lines().map(clean)),
+                None => text.push("No log".into()),
+            }
+        }
+        if !text.is_empty() {
+            let scroll = u16::MAX;
+            self.mode = Mode::Log { text, scroll };
+        }
     }
     pub(super) fn visible(&self) -> Vec<usize> {
         let query = self.filter.to_lowercase();

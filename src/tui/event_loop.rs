@@ -171,7 +171,7 @@ pub(super) fn help_action(key: KeyEvent) -> HelpAction {
 
 fn key_context(mode: &Mode) -> KeyContext {
     match mode {
-        Mode::Normal => KeyContext::Dashboard,
+        Mode::Normal | Mode::Log { .. } => KeyContext::Dashboard,
         Mode::Add(_)
         | Mode::Filter
         | Mode::Checkout(_)
@@ -781,6 +781,10 @@ pub(super) async fn event_loop(
                     KeyCode::Esc | KeyCode::Char('n') => app.mode = Mode::Normal,
                     _ => scroll_by_key(&mut plan.scroll, key),
                 },
+                Mode::Log { scroll, .. } => match key.code {
+                    KeyCode::Esc | KeyCode::Char('e' | 'q') => app.mode = Mode::Normal,
+                    _ => scroll_by_key(scroll, key),
+                },
                 Mode::Checkout(input) => match key.code {
                     KeyCode::Esc => app.mode = Mode::Normal,
                     KeyCode::Backspace => {
@@ -896,6 +900,7 @@ pub(super) async fn event_loop(
                             });
                         }
                     }
+                    KeyCode::Char('e') => app.open_log(),
                     KeyCode::Char('P') if !app.action_busy => {
                         let repos = app.visible_repos();
                         if !repos.is_empty() {

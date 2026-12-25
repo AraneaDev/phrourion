@@ -43,7 +43,7 @@ mod tests {
     use crate::{
         cache::CACHE_PLACEHOLDER,
         git::{CheckoutPreview, LocalState, Prepared, PullPreview},
-        model::{Observation, RemoteState, Repo},
+        model::{Failure, FailureSource, Item, Observation, RemoteState, Repo},
         registry::Registry,
     };
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -1301,6 +1301,109 @@ mod tests {
         assert!(matches!(app.mode, app::Mode::ConfirmAll(_)));
     }
 
+    fn failed_check(job: &str, log: Option<&str>) -> Item {
+        Item {
+            title: job.into(),
+            url: "https://example.com/7".into(),
+            detail: "completed failure | abc".into(),
+            failure: Some(Failure {
+                job: Some(job.into()),
+                step: Some("Run npm test".into()),
+                message: Some("Error: a tagged pin requires a replacement tag".into()),
+                location: Some("src/bump-pins.ts:40".into()),
+                source: FailureSource::Annotation,
+                log: log.map(str::to_string),
+                ..Failure::default()
+            }),
+            ..Item::default()
+        }
+    }
+
+    fn app_with(checks: Vec<Item>) -> App {
+        let mut app = App::new(Vec::new());
+        let mut row = named_row("minos", 0);
+        row.remote.ci = Observation::success(checks);
+        app.rows = vec![row];
+        app
+    }
+
+    #[test]
+    fn the_state_tab_shows_the_exact_error() {
+        for (width, height) in [(80, 24), (160, 48)] {
+            let mut app = app_with(vec![failed_check("validate", None)]);
+            let buffer = render_app(&mut app, width, height);
+            for text in [
+                "validate failed at Run npm test",
+                "Error: a tagged pin requires a replacement tag",
+            ] {
+                assert!(
+                    buffer_contains(&buffer, text),
+                    "{text} at {width}:\n{}",
+                    buffer_lines(&buffer).join("\n")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn attention_names_the_failed_job_when_there_is_room() {
+        let mut app = app_with(vec![failed_check("validate", None)]);
+        let detail = "CI failed · validate › Run npm test";
+        assert!(buffer_contains(&render_app(&mut app, 200, 48), detail));
+        let narrow = render_app(&mut app, 80, 24);
+        assert!(buffer_contains(&narrow, "CI failed") && !buffer_contains(&narrow, detail));
+    }
+
+    #[test]
+    fn the_log_view_starts_at_its_end_and_scrolls_back() {
+        for (width, height) in [(80, 24), (160, 48)] {
+            let log: String = (1..=200).map(|i| format!("log line {i}\n")).collect();
+            let mut app = app_with(vec![failed_check("validate", Some(&log))]);
+            app.open_log();
+            let buffer = render_app(&mut app, width, height);
+            assert!(buffer_contains(&buffer, "log line 200"), "{width}");
+            assert!(!buffer_contains(&buffer, "log line 1 "), "{width}");
+            let app::Mode::Log { scroll, .. } = &mut app.mode else {
+                panic!("the log should be open");
+            };
+            *scroll = 0;
+            let buffer = render_app(&mut app, width, height);
+            assert!(buffer_contains(&buffer, "validate failed"), "{width}");
+            assert!(buffer_contains(&buffer, "log line 1 "), "{width}");
+        }
+    }
+
+    #[test]
+    fn the_log_view_holds_every_failure() {
+        let mut app = app_with(vec![
+            failed_check("lint", Some("lint log")),
+            failed_check("validate", None),
+        ]);
+        app.open_log();
+        let buffer = render_app(&mut app, 100, 40);
+        for text in ["lint failed", "lint log", "validate failed", "No log"] {
+            assert!(buffer_contains(&buffer, text), "{text}");
+        }
+    }
+
+    #[test]
+    fn e_without_a_failure_does_nothing() {
+        let mut app = app_with(Vec::new());
+        app.open_log();
+        assert!(matches!(app.mode, app::Mode::Normal));
+        App::new(Vec::new()).open_log();
+    }
+
+    #[test]
+    fn error_text_does_not_notify_again() {
+        let mut bare = failed_check("validate", None);
+        bare.failure = None;
+        let before = app_with(vec![bare]).rows[0].attention();
+        let after = app_with(vec![failed_check("validate", None)]).rows[0].attention();
+        assert_eq!(before.1, after.1);
+        assert!(!entered_notice_tier(before.0, after.0));
+    }
+
     #[test]
     fn accounts_mode_uses_safe_defaults_and_masks_tokens() {
         let mut app = App::new(Vec::new());
@@ -1429,7 +1532,7 @@ mod tests {
         assert!(buffer_contains(&narrow, "Esc / ? / F1 / q close help"));
         assert_eq!(
             help_scroll(&app),
-            Some(73),
+            Some(75),
             "narrow rendering must store the viewport maximum"
         );
 

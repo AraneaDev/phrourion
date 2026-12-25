@@ -113,6 +113,7 @@ const REPOSITORY_ACTIONS: &[Binding] = &[
         3,
         "r refresh",
     ),
+    available_when("e", "show check errors", Availability::Selection),
     available_when("o", "open remote page", Availability::Selection),
     available_when("t", "open terminal", Availability::IdleSelection),
     available_when("s", "provider accounts", Availability::Idle),
