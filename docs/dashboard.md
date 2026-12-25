@@ -27,6 +27,27 @@ between automatic API refreshes. Press `r` for the selected repository or
 `R` for all visible repositories to refresh sooner. Pagination, retries and
 manual refreshes can increase request usage.
 
+## Why a check failed
+
+When a check of the default branch or a release workflow fails, Phrourion looks up
+the reason once and keeps it until the result changes. The Attention column names
+the job and step when there is room, and the State tab shows the error. Press `e`
+for the end of the log.
+
+- **GitHub:** the error is the first failure annotation of the job. Without one, it
+  is the likeliest part of the log.
+- **Forgejo:** the error always comes from the log. Forgejo does not name the step.
+- **GitLab and Bitbucket:** errors are not read yet, and failed pipelines do not
+  count as problems.
+
+Text that comes from the log is marked "from the log", because it is a best guess.
+Checks of other services show their name and link. At most five failed checks per
+repository are looked up in one refresh.
+
+Phrourion keeps the last 200 lines of a log, at most 64 KB, in your cache folder. On
+Linux and macOS only you can read the file. A log can contain private data, so look
+at it before you share the output of `phro problems`.
+
 ## How it is arranged
 
 From top to bottom:

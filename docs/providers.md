@@ -86,6 +86,9 @@ the exact permission needed can vary with repository visibility and provider
 configuration. See the [GitHub permissions reference](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)
 and [personal-token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
+Reading why a check failed also needs read access to Actions, for the jobs and their
+logs. Without it the check still shows as failed, with "No access to the log".
+
 GitHub Enterprise hosts are registered with an explicit provider override:
 
 ```bash
