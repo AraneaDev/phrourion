@@ -11,7 +11,10 @@ use super::{
         scroll_thumb, shares, strip_window,
     },
 };
-use crate::model::{Observation, RemoteState, clean};
+use crate::{
+    model::{Observation, RemoteState, clean},
+    pull::{self, Outcome, PullResult},
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -605,6 +608,107 @@ fn draw_help_modal(frame: &mut Frame, app: &mut App) {
         Paragraph::new(controls).alignment(Alignment::Center),
         vertical[1],
     );
+}
+
+/// Draws text in a bordered dialog in the middle of the screen, with its keys below it.
+/// Returns the scroll position brought back within the text.
+fn draw_text_dialog(
+    frame: &mut Frame,
+    title: &str,
+    lines: Vec<Line<'static>>,
+    controls: &str,
+    scroll: u16,
+) -> u16 {
+    let width = help_rect(frame.area(), 0).width;
+    let pad = 2.min(width.saturating_sub(2) / 8);
+    let height = wrapped_line_count(&lines, width.saturating_sub(2 + 2 * pad));
+    let area = help_rect(frame.area(), height.saturating_add(1));
+    if area.height < 3 || area.width < 3 {
+        return 0;
+    }
+    let panel = Block::bordered()
+        .title(format!(" {title} "))
+        .title_style(
+            Style::default()
+                .fg(THEME.accent)
+                .add_modifier(Modifier::BOLD),
+        )
+        .title_alignment(Alignment::Center)
+        .style(pane_style())
+        .border_style(Style::default().fg(THEME.ruled));
+    let inner = panel
+        .inner(area)
+        .inner(ratatui::layout::Margin::new(pad, 0));
+    frame.render_widget(Clear, area);
+    frame.render_widget(panel, area);
+    let [body, last] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
+    let furthest = height.saturating_sub(body.height);
+    let scroll = scroll.min(furthest);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((scroll, 0)),
+        body,
+    );
+    let more = if furthest > 0 {
+        " · ↑/↓ scroll"
+    } else {
+        ""
+    };
+    frame.render_widget(
+        Paragraph::new(Line::styled(
+            format!("{controls}{more}"),
+            Style::default().fg(THEME.accent),
+        ))
+        .alignment(Alignment::Center),
+        last,
+    );
+    scroll
+}
+
+fn draw_pull_plan(frame: &mut Frame, app: &mut App) {
+    let Mode::ConfirmAll(plan) = &mut app.mode else {
+        return;
+    };
+    let count = plan.ready.len();
+    let title = format!(
+        "Pull {count} repositor{}?",
+        if count == 1 { "y" } else { "ies" }
+    );
+    let entry = |name: &str, detail: String, color: Color| {
+        Line::from(vec![
+            Span::styled("● ", Style::default().fg(color)),
+            Span::styled(clean(name), Style::default().add_modifier(Modifier::BOLD)),
+            Span::raw(format!("  {detail}")),
+        ])
+    };
+    let mut lines: Vec<_> = plan
+        .ready
+        .iter()
+        .map(|preview| {
+            let branch = clean(&preview.before.branch);
+            let detail = format!("{} on {branch}", pull::commits(preview.before.behind));
+            entry(&preview.repo.name, detail, THEME.accent)
+        })
+        .collect();
+    let current = |result: &&PullResult| result.outcome == Outcome::UpToDate;
+    let up_to_date = plan.others.iter().filter(current).count();
+    if plan.others.len() > up_to_date {
+        lines.push(Line::default());
+        lines.push(Line::styled("Not pulled", heading_style()));
+        lines.extend(plan.others.iter().filter(|r| !current(r)).map(|result| {
+            let color = match result.outcome {
+                Outcome::Failed { .. } => THEME.error,
+                _ => THEME.warning,
+            };
+            entry(&result.name, result.describe().1, color)
+        }));
+    }
+    if up_to_date > 0 {
+        lines.push(Line::default());
+        lines.push(Line::styled(format!("{up_to_date} up to date"), quiet()));
+    }
+    plan.scroll = draw_text_dialog(frame, &title, lines, "y pull · n cancel", plan.scroll);
 }
 
 /// What a pane is filled with, if the terminal has backgrounds.
@@ -1600,6 +1704,7 @@ fn prompt_line(app: &App) -> Option<Line<'static>> {
             ),
             warning,
         ),
+        Mode::ConfirmAll(_) => ("Pull the listed repositories? y / n".into(), warning),
         Mode::Checkout(s) => (
             format!(
                 "Checkout PR number: {}  [Enter preview / Esc cancel]",
@@ -1767,4 +1872,5 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     draw_help_modal(frame, app);
     draw_accounts_modal(frame, app);
+    draw_pull_plan(frame, app);
 }

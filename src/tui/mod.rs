@@ -43,7 +43,7 @@ mod tests {
         },
     };
     use crate::{
-        git::{CheckoutPreview, LocalState, PullPreview},
+        git::{CheckoutPreview, LocalState, Prepared, PullPreview},
         model::{Observation, RemoteState, Repo},
         registry::Registry,
     };
@@ -1193,6 +1193,112 @@ mod tests {
         let mut app = App::new(Vec::new());
         app.open_help();
         app
+    }
+
+    fn named_row(name: &str, behind: usize) -> RowState {
+        let mut row = test_row(LocalState {
+            upstream: "origin/main".into(),
+            behind,
+            ..LocalState::default()
+        });
+        row.repo.id = name.into();
+        row.repo.name = name.into();
+        row
+    }
+
+    fn prepared_all() -> Message {
+        let ready = |name: &str, behind| {
+            let row = named_row(name, behind);
+            let mut preview = pull_preview("abc123");
+            preview.repo = row.repo.clone();
+            preview.before.behind = behind;
+            (row.repo, Ok(Prepared::Ready(Box::new(preview))))
+        };
+        Message::PreparedAll(vec![
+            ready("minos", 3),
+            (
+                named_row("axiom", 0).repo,
+                Ok(Prepared::Skipped(
+                    "Working tree has uncommitted or untracked changes".into(),
+                )),
+            ),
+            (named_row("kanon", 0).repo, Ok(Prepared::UpToDate)),
+        ])
+    }
+
+    #[test]
+    fn capital_p_respects_the_filter() {
+        let mut app = App::new(Vec::new());
+        app.rows = vec![named_row("minos", 1), named_row("axiom", 1)];
+        app.filter = "min".into();
+        let names: Vec<_> = app.visible_repos().into_iter().map(|r| r.name).collect();
+        assert_eq!(names, ["minos"]);
+    }
+
+    #[test]
+    fn confirmation_fits_80x24() {
+        let mut app = App::new(Vec::new());
+        app.rows = vec![named_row("minos", 3)];
+        app.action_busy = true;
+        apply_preview_message(&mut app, prepared_all());
+        assert!(!app.action_busy);
+        let buffer = render_app(&mut app, 80, 24);
+        for text in [
+            "Pull 1 repository?",
+            "minos",
+            "3 commits",
+            "axiom",
+            "uncommitted or untracked changes",
+            "1 up to date",
+            "y pull",
+        ] {
+            assert!(buffer_contains(&buffer, text), "{text} is missing");
+        }
+    }
+
+    #[test]
+    fn a_long_confirmation_scrolls_to_its_end() {
+        let mut app = App::new(Vec::new());
+        let skipped = (0..40)
+            .map(|i| {
+                let repo = named_row(&format!("repo-{i}"), 0).repo;
+                (repo, Ok(Prepared::Skipped("HEAD is detached".into())))
+            })
+            .collect::<Vec<_>>();
+        let Message::PreparedAll(mut all) = prepared_all() else {
+            unreachable!()
+        };
+        all.extend(skipped);
+        apply_preview_message(&mut app, Message::PreparedAll(all));
+        assert!(!buffer_contains(&render_app(&mut app, 80, 24), "repo-39"));
+        let app::Mode::ConfirmAll(plan) = &mut app.mode else {
+            panic!("the plan should be open");
+        };
+        plan.scroll = u16::MAX;
+        assert!(buffer_contains(&render_app(&mut app, 80, 24), "repo-39"));
+    }
+
+    #[test]
+    fn nothing_to_pull_is_recorded_without_a_question() {
+        let mut app = App::new(Vec::new());
+        let Message::PreparedAll(mut all) = prepared_all() else {
+            unreachable!()
+        };
+        drop(all.remove(0));
+        apply_preview_message(&mut app, Message::PreparedAll(all));
+        assert!(matches!(app.mode, app::Mode::Normal));
+        let log = app.log.last().unwrap();
+        assert!(log.starts_with("1 up to date, 1 skipped"), "{log}");
+        assert!(log.contains("axiom"));
+    }
+
+    #[test]
+    fn a_plan_for_all_waits_for_help_to_close() {
+        let mut app = test_app_in_help_mode();
+        apply_preview_message(&mut app, prepared_all());
+        assert!(matches!(app.mode, app::Mode::Help { .. }));
+        app.close_help();
+        assert!(matches!(app.mode, app::Mode::ConfirmAll(_)));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use crate::{
     git::{self, Applied, Prepared, PullPreview},
-    model::Repo,
+    model::{Repo, clean},
 };
 use anyhow::Result;
 use serde::Serialize;
@@ -55,6 +55,72 @@ impl PullResult {
         };
         Self::new(repo, outcome)
     }
+
+    /// The kind of outcome, and the rest of it on one line.
+    pub fn describe(&self) -> (&'static str, String) {
+        let short = |commit: &str| commit.chars().take(7).collect::<String>();
+        let line = |text: &str| {
+            let lines = text.lines().map(clean).collect::<Vec<_>>();
+            lines.join("; ")
+        };
+        match &self.outcome {
+            Outcome::Pulled { from, to } => ("pulled", format!("{} -> {}", short(from), short(to))),
+            Outcome::Ready { commits: count } => ("ready", commits(*count)),
+            Outcome::UpToDate => ("up to date", String::new()),
+            Outcome::Skipped { reason } => ("skipped", line(reason)),
+            Outcome::Failed { error } => ("failed", line(error)),
+        }
+    }
+}
+
+/// Pulls every repository that can be pulled, or with `dry_run` only says which. Keeps
+/// the order.
+pub async fn pull(repos: Vec<Repo>, dry_run: bool) -> Vec<PullResult> {
+    let mut results = Vec::new();
+    let mut ready = Vec::new();
+    let mut places = Vec::new();
+    for (index, (repo, prepared)) in prepare_all(repos).await.into_iter().enumerate() {
+        results.push(PullResult::prepared(&repo, &prepared));
+        if let Ok(Prepared::Ready(preview)) = prepared {
+            ready.push(*preview);
+            places.push(index);
+        }
+    }
+    if !dry_run {
+        for (index, result) in places.into_iter().zip(apply_all(ready).await) {
+            results[index] = result;
+        }
+    }
+    results
+}
+
+/// Counts the outcomes on the first line, then names every repository that is not
+/// simply up to date.
+pub fn report(results: &[PullResult]) -> String {
+    let kinds = ["pulled", "ready", "up to date", "skipped", "failed"];
+    let lines: Vec<_> = results.iter().map(PullResult::describe).collect();
+    let counts: Vec<_> = kinds
+        .iter()
+        .map(|kind| (lines.iter().filter(|(k, _)| k == kind).count(), kind))
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, kind)| format!("{count} {kind}"))
+        .collect();
+    let mut report = if counts.is_empty() {
+        "No repositories".to_string()
+    } else {
+        counts.join(", ")
+    };
+    for (result, (kind, detail)) in results.iter().zip(&lines) {
+        if result.outcome != Outcome::UpToDate {
+            report.push_str(&format!("\n{kind:<9}{}: {detail}", clean(&result.name)));
+        }
+    }
+    report
+}
+
+/// How many commits, in words.
+pub fn commits(count: usize) -> String {
+    format!("{count} commit{}", if count == 1 { "" } else { "s" })
 }
 
 /// Fetches every repository and reports what a pull would do. Keeps the order.

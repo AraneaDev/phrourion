@@ -105,7 +105,7 @@ const REPOSITORY_ACTIONS: &[Binding] = &[
     available_when("a", "add checkout", Availability::Idle),
     available_when("d", "remove checkout", Availability::IdleSelection),
     available_when("c", "checkout pull request", Availability::IdleSelection),
-    available_when("p", "pull", Availability::IdleSelection),
+    available_when("p / P", "pull selected / all", Availability::IdleSelection),
     compact_when(
         "r / R",
         "refresh selected / all",

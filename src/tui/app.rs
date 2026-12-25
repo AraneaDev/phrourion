@@ -3,6 +3,7 @@ use crate::{
     auth::AuthAccount,
     git::{CheckoutPreview, LocalState, PullPreview},
     model::{Observation, ProviderKind, RemoteState, Repo, clean},
+    pull::PullResult,
     registry::{self, Registry},
 };
 use std::time::Instant;
@@ -102,6 +103,7 @@ pub(super) enum Mode {
     Add(String),
     Filter,
     Confirm(Box<PullPreview>),
+    ConfirmAll(Box<PullPlan>),
     Checkout(String),
     ConfirmCheckout(Box<CheckoutPreview>),
     Remove(String),
@@ -163,8 +165,17 @@ impl AuthForm {
     }
 }
 
+/// What a pull of all visible repositories would do, waiting for a yes.
+pub(super) struct PullPlan {
+    pub ready: Vec<PullPreview>,
+    /// The repositories that will not be pulled.
+    pub others: Vec<PullResult>,
+    pub scroll: u16,
+}
+
 pub(super) enum PendingPreview {
     Pull(PullPreview),
+    PullAll(PullPlan),
     Checkout(CheckoutPreview),
 }
 
@@ -271,6 +282,7 @@ impl App {
                 previous, pending, ..
             } => match *pending {
                 Some(PendingPreview::Pull(preview)) => Mode::Confirm(Box::new(preview)),
+                Some(PendingPreview::PullAll(plan)) => Mode::ConfirmAll(Box::new(plan)),
                 Some(PendingPreview::Checkout(preview)) => Mode::ConfirmCheckout(Box::new(preview)),
                 None => *previous,
             },
@@ -306,6 +318,12 @@ impl App {
             )
         });
         visible
+    }
+    pub(super) fn visible_repos(&self) -> Vec<Repo> {
+        self.visible()
+            .into_iter()
+            .map(|i| self.rows[i].repo.clone())
+            .collect()
     }
     pub(super) fn current(&self) -> Option<usize> {
         self.visible().get(self.selected).copied()

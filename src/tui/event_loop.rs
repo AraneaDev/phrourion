@@ -1,14 +1,16 @@
 use super::{
-    app::{App, AttentionPriority, AuthField, Mode, PendingPreview, RowState},
+    app::{App, AttentionPriority, AuthField, Mode, PendingPreview, PullPlan, RowState},
     cache::save_cache,
     draw::draw,
     path_input,
 };
 use crate::{
     auth::{self, AuthAccount, CredentialStore, KeyringCredentialStore},
-    git::{self, CheckoutPreview, LocalState, PullPreview},
-    model::{Observation, ProviderKind, RemoteState, clean},
-    provider, registry,
+    git::{self, CheckoutPreview, LocalState, Prepared, PullPreview},
+    model::{Observation, ProviderKind, RemoteState, Repo, clean},
+    provider,
+    pull::{self, PullResult},
+    registry,
 };
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -31,6 +33,8 @@ pub(super) enum Message {
     BackgroundFetched(String, Result<()>),
     Preview(Box<Result<PullPreview>>),
     CheckoutPreview(Box<Result<CheckoutPreview>>),
+    PreparedAll(Vec<(Repo, Result<Prepared>)>),
+    PulledAll(Vec<PullResult>),
     Action(Result<String>),
     Added(Result<()>),
 }
@@ -176,7 +180,9 @@ fn key_context(mode: &Mode) -> KeyContext {
         | Mode::AddWorkspace(_)
         | Mode::RemoveWorkspace(_)
         | Mode::Accounts(_) => KeyContext::TextInput,
-        Mode::Confirm(_) | Mode::ConfirmCheckout(_) | Mode::Remove(_) => KeyContext::Confirmation,
+        Mode::Confirm(_) | Mode::ConfirmAll(_) | Mode::ConfirmCheckout(_) | Mode::Remove(_) => {
+            KeyContext::Confirmation
+        }
         Mode::Help { .. } => KeyContext::Help,
     }
 }
@@ -208,6 +214,17 @@ fn apply_help_action(app: &mut App, action: HelpAction) {
     }
 }
 
+/// Scrolls a dialog. Drawing it brings the position back within its text.
+fn scroll_by_key(scroll: &mut u16, key: KeyEvent) {
+    *scroll = match key.code {
+        KeyCode::Down | KeyCode::Char('j') => scroll.saturating_add(1),
+        KeyCode::Up | KeyCode::Char('k') => scroll.saturating_sub(1),
+        KeyCode::PageDown => scroll.saturating_add(8),
+        KeyCode::PageUp => scroll.saturating_sub(8),
+        _ => *scroll,
+    };
+}
+
 pub(super) fn apply_preview_message(app: &mut App, message: Message) {
     app.action_busy = false;
     match message {
@@ -219,6 +236,26 @@ pub(super) fn apply_preview_message(app: &mut App, message: Message) {
             Ok(preview) => present_preview(app, PendingPreview::Checkout(preview)),
             Err(error) => app.record(error),
         },
+        Message::PreparedAll(prepared) => {
+            let mut ready = Vec::new();
+            let mut others = Vec::new();
+            for (repo, prepared) in prepared {
+                match prepared {
+                    Ok(Prepared::Ready(preview)) => ready.push(*preview),
+                    other => others.push(PullResult::prepared(&repo, &other)),
+                }
+            }
+            if ready.is_empty() {
+                app.record(pull::report(&others));
+            } else {
+                let plan = PullPlan {
+                    ready,
+                    others,
+                    scroll: 0,
+                };
+                present_preview(app, PendingPreview::PullAll(plan));
+            }
+        }
         _ => unreachable!("only preview messages belong here"),
     }
 }
@@ -230,6 +267,7 @@ fn present_preview(app: &mut App, preview: PendingPreview) {
     }
     app.mode = match preview {
         PendingPreview::Pull(preview) => Mode::Confirm(Box::new(preview)),
+        PendingPreview::PullAll(plan) => Mode::ConfirmAll(Box::new(plan)),
         PendingPreview::Checkout(preview) => Mode::ConfirmCheckout(Box::new(preview)),
     };
 }
@@ -433,6 +471,15 @@ pub(super) async fn event_loop(
                 }
                 Message::CheckoutPreview(result) => {
                     apply_preview_message(app, Message::CheckoutPreview(result));
+                }
+                Message::PreparedAll(prepared) => {
+                    apply_preview_message(app, Message::PreparedAll(prepared));
+                    last_local = Instant::now() - Duration::from_secs(5);
+                }
+                Message::PulledAll(results) => {
+                    app.action_busy = false;
+                    app.record(pull::report(&results));
+                    last_local = Instant::now() - Duration::from_secs(5);
                 }
                 Message::Action(result) => {
                     app.action_busy = false;
@@ -716,6 +763,23 @@ pub(super) async fn event_loop(
                     KeyCode::Esc | KeyCode::Char('n') => app.mode = Mode::Normal,
                     _ => {}
                 },
+                Mode::ConfirmAll(plan) => match key.code {
+                    _ if accepts_confirmation(key) => {
+                        let ready = std::mem::take(&mut plan.ready);
+                        // Kept for the report, which names the skipped ones too.
+                        let others = std::mem::take(&mut plan.others);
+                        let tx = tx.clone();
+                        app.mode = Mode::Normal;
+                        app.action_busy = true;
+                        tasks.spawn(async move {
+                            let mut results = pull::apply_all(ready).await;
+                            results.extend(others);
+                            let _ = tx.send(Message::PulledAll(results));
+                        });
+                    }
+                    KeyCode::Esc | KeyCode::Char('n') => app.mode = Mode::Normal,
+                    _ => scroll_by_key(&mut plan.scroll, key),
+                },
                 Mode::Checkout(input) => match key.code {
                     KeyCode::Esc => app.mode = Mode::Normal,
                     KeyCode::Backspace => {
@@ -828,6 +892,17 @@ pub(super) async fn event_loop(
                             tasks.spawn(async move {
                                 let _ =
                                     tx.send(Message::Preview(Box::new(git::preview(&repo).await)));
+                            });
+                        }
+                    }
+                    KeyCode::Char('P') if !app.action_busy => {
+                        let repos = app.visible_repos();
+                        if !repos.is_empty() {
+                            let tx = tx.clone();
+                            app.action_busy = true;
+                            tasks.spawn(async move {
+                                let prepared = pull::prepare_all(repos).await;
+                                let _ = tx.send(Message::PreparedAll(prepared));
                             });
                         }
                     }

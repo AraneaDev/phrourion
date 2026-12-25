@@ -28,6 +28,11 @@ working tree is clean and no local branch already has the target name; it fetche
 GitHub's `refs/pull/<number>/head` and creates a new local branch (`pr/<number>`)
 from it. Phrourion never stashes changes, resets, rebases, or resolves conflicts.
 
+Press `P` to pull every repository in view; the filter and the workspace count.
+Phrourion fetches them all, then lists what it will pull and what it leaves alone,
+with the reason, and asks once. The same rules apply to every repository, and a
+failure in one does not stop the others. The Actions tab keeps the result.
+
 The footer keeps the startup guidance compact: `? help`, `Enter details`, `/
 filter`, `r refresh` and `q quit`. Press `?` or `F1` for the complete, contextual
 keyboard reference; `F1` also opens it from input and confirmation prompts.
@@ -44,7 +49,8 @@ are the dashboard’s main shortcuts:
 | Details | `h` / `l`, Left / Right | Previous / next detail tab |
 | Details | `Tab` / `Shift-Tab`, `1`–`6` | Change detail tab |
 | Details | PageUp / PageDown, `Esc` | Scroll or reset details |
-| Repository | `a`, `d`, `c`, `p` | Add, remove, check out a PR, or pull |
+| Repository | `a`, `d`, `c` | Add, remove, or check out a PR |
+| Repository | `p` / `P` | Pull selected / all repositories in view |
 | Repository | `r` / `R` | Refresh selected / all repositories |
 | Repository | `o`, `t`, `/` | Open remote, open terminal, or filter |
 | Accounts | `s` | Open provider account setup |
@@ -89,3 +95,16 @@ phro open-terminal phrourion
 `phro list` includes workspace memberships. Workspace changes are stored in the
 user registry alongside repository entries; deleting a workspace never deletes
 a checkout.
+
+## Pull from the command line
+
+```bash
+phro pull phrourion minos          # these repositories
+phro pull --workspace AraneaDev    # every enabled repository of a workspace
+phro pull --all --dry-run          # fetch and report, change no branch
+phro pull --all --json             # for scripts
+```
+
+The command does not ask first. It follows the same rules as the dashboard, so a
+checkout with local changes is skipped and named. It exits with 1 when a
+repository failed, and with 0 when repositories were only skipped.

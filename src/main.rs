@@ -1,10 +1,10 @@
 use anyhow::{Result, bail};
-use clap::{ArgAction, Parser, Subcommand, ValueEnum};
+use clap::{ArgAction, ArgGroup, Parser, Subcommand, ValueEnum};
 use phrourion::{
     auth::{self, CredentialSource, CredentialStore, KeyringCredentialStore},
     git,
-    model::ProviderKind,
-    provider, registry, terminal, tui,
+    model::{ProviderKind, Repo},
+    provider, pull, registry, terminal, tui,
 };
 use std::{
     io::{IsTerminal, Read},
@@ -71,6 +71,23 @@ enum Action {
         remote: bool,
         #[arg(long)]
         workspace: Option<String>,
+    },
+    /// Fast-forward repositories that are clean and behind. Lists the others with the reason.
+    #[command(group(ArgGroup::new("which").required(true).args(["names", "all", "workspace"])))]
+    Pull {
+        /// Names or IDs of registered repositories.
+        names: Vec<String>,
+        /// Every enabled repository.
+        #[arg(long)]
+        all: bool,
+        /// Every enabled repository of one workspace.
+        #[arg(long)]
+        workspace: Option<String>,
+        /// Fetch and report, but change no branch.
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
     },
     /// Manage named repository workspaces.
     Workspace {
@@ -145,7 +162,26 @@ fn selected_workspace<'a>(data: &'a registry::Registry, name: &'a str) -> Result
         .ok_or_else(|| anyhow::anyhow!("Unknown workspace: {name}"))
 }
 
-fn repo_workspace_labels(repo: &phrourion::model::Repo) -> String {
+/// The named repositories, or without names every enabled one, of one workspace if given.
+fn selected_repos(
+    data: &registry::Registry,
+    names: &[String],
+    workspace: Option<&str>,
+) -> Result<Vec<Repo>> {
+    if !names.is_empty() {
+        return registry::select(data, names);
+    }
+    let workspace = workspace
+        .map(|name| selected_workspace(data, name))
+        .transpose()?
+        .flatten();
+    Ok(registry::repos_in_workspace(data, workspace)
+        .into_iter()
+        .filter(|repo| repo.enabled)
+        .collect())
+}
+
+fn repo_workspace_labels(repo: &Repo) -> String {
     if repo.workspaces.is_empty() {
         "-".into()
     } else {
@@ -265,6 +301,28 @@ async fn main() -> Result<()> {
                 states.push(serde_json::json!({"repo":repo,"local":local,"remote":remote_state}));
             }
             println!("{}", serde_json::to_string_pretty(&states)?);
+        }
+        Some(Action::Pull {
+            names,
+            all: _,
+            workspace,
+            dry_run,
+            json,
+        }) => {
+            let data = registry::load(&config)?;
+            let repos = selected_repos(&data, &names, workspace.as_deref())?;
+            let results = pull::pull(repos, dry_run).await;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&results)?);
+            } else {
+                println!("{}", pull::report(&results));
+            }
+            if results
+                .iter()
+                .any(|result| matches!(result.outcome, pull::Outcome::Failed { .. }))
+            {
+                std::process::exit(1);
+            }
         }
         Some(Action::Workspace { command }) => match command {
             WorkspaceAction::List => {
