@@ -1,5 +1,7 @@
 mod app;
 mod cache;
+#[path = "kit/colours.rs"]
+mod colours;
 mod draw;
 mod event_loop;
 mod keys;

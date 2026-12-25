@@ -82,6 +82,9 @@ jobs:
       - name: Install screenshot tools
         if: needs.docs-scope.outputs.docs_only != 'true'
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y librsvg2-bin imagemagick
+      - name: Check that the UI kit is an unchanged copy
+        if: needs.docs-scope.outputs.docs_only != 'true'
+        run: node scripts/check-ui-kit.mjs src/tui/kit
       - run: cargo fmt -- --check
         if: needs.docs-scope.outputs.docs_only != 'true'
       - run: cargo clippy --all-targets --all-features -- -D warnings
