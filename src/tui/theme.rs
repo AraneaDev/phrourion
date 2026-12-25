@@ -1,3 +1,4 @@
+use super::colours;
 use ratatui::style::{Color, Modifier, Style};
 use std::sync::LazyLock;
 
@@ -43,50 +44,28 @@ fn color_depth(term: &str, colorterm: &str, windows_terminal: bool) -> ColorDept
     }
 }
 
-// Match Nekyia's palette, keeping the terminal's own background and foreground.
+// The house style, keeping the terminal's own background and foreground.
 fn palette(depth: ColorDepth) -> Theme {
+    let kit = match depth {
+        ColorDepth::Full => colours::DARK,
+        ColorDepth::Indexed => colours::DARK256,
+        ColorDepth::Basic => colours::BASIC,
+    };
+    // Reset means the terminal has no color to spare for this.
+    let fill = |color: Color| (color != Color::Reset).then_some(color);
     let bold = Style::default().add_modifier(Modifier::BOLD);
-    match depth {
-        ColorDepth::Full => Theme {
-            accent: Color::Rgb(59, 255, 158),
-            secondary: Color::Rgb(184, 168, 255),
-            warning: Color::Rgb(229, 192, 123),
-            error: Color::Rgb(240, 113, 120),
-            quiet: Color::Rgb(116, 128, 138),
-            quiet_selected: Color::Rgb(163, 184, 176),
-            ruled: Color::Rgb(51, 59, 67),
-            panel: Some(Color::Rgb(25, 29, 38)),
-            zebra: Some(Color::Rgb(21, 24, 29)),
-            selection: Style::default().bg(Color::Rgb(22, 53, 45)),
-            selected_text: bold.fg(Color::Rgb(237, 243, 246)),
-        },
-        // Picked by hand: the nearest match of a dark blue-gray is a bright teal.
-        ColorDepth::Indexed => Theme {
-            accent: Color::Indexed(85),
-            secondary: Color::Indexed(147),
-            warning: Color::Indexed(180),
-            error: Color::Indexed(204),
-            quiet: Color::Indexed(245),
-            quiet_selected: Color::Indexed(250),
-            ruled: Color::Indexed(238),
-            panel: Some(Color::Indexed(235)),
-            zebra: Some(Color::Indexed(234)),
-            selection: Style::default().bg(Color::Indexed(23)),
-            selected_text: bold.fg(Color::Indexed(255)),
-        },
-        ColorDepth::Basic => Theme {
-            accent: Color::LightGreen,
-            secondary: Color::LightMagenta,
-            warning: Color::Yellow,
-            error: Color::Red,
-            quiet: Color::DarkGray,
-            quiet_selected: Color::Reset,
-            ruled: Color::DarkGray,
-            panel: None,
-            zebra: None,
-            selection: Style::default(),
-            selected_text: bold,
-        },
+    Theme {
+        accent: kit.accent,
+        secondary: kit.second,
+        warning: kit.look,
+        error: kit.wrong,
+        quiet: kit.quiet,
+        quiet_selected: kit.quiet_selected,
+        ruled: kit.line,
+        panel: fill(kit.panel),
+        zebra: fill(kit.stripe),
+        selection: fill(kit.selected).map_or_else(Style::default, |c| Style::default().bg(c)),
+        selected_text: fill(kit.text).map_or(bold, |c| bold.fg(c)),
     }
 }
 
