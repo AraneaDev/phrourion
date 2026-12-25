@@ -16,21 +16,23 @@
 </div>
 <!-- aranea-top:end -->
 
-Phrourion puts local changes, branch position, pull requests and checks in one terminal. A failed check moves a checkout to the top of the list.
+Phrourion puts local changes, branch position, pull requests and checks in one terminal. A failed check moves a checkout to the top of the list and shows its error. You can update all your checkouts at once.
 
 ![Sixteen repositories ordered by attention needed, with a failed check at the top](docs/screenshots/dashboard.gif)
 
 ## Install
 
-[Download 1.1.0](https://github.com/AraneaDev/phrourion/releases/tag/v1.1.0) for Linux, macOS or Windows. To update, replace both executables. Your list of repositories stays as it is.
+[Download the latest release](https://github.com/AraneaDev/phrourion/releases/latest) for Linux, macOS or Windows. To update, replace both executables. Your list of repositories stays as it is.
 
 Install Git, [verify the checksum](docs/install.md#verify-the-download) and extract the archive. Put both `phro` and `phrourion` on your `PATH`. Both names run the same program.
 
 To build from source with Rust 1.88 or newer, run
 
+<!-- x-release-please-start-version -->
 ```sh
-cargo install --git https://github.com/AraneaDev/phrourion --tag v1.1.0 --locked --bin phro --bin phrourion
+cargo install --git https://github.com/AraneaDev/phrourion --tag v1.2.0 --locked --bin phro --bin phrourion
 ```
+<!-- x-release-please-end -->
 
 ## Review your repositories
 
@@ -43,7 +45,21 @@ phro
 
 Select a repository and press Enter to inspect its branch and local changes. Connect GitHub, Forgejo, GitLab or Bitbucket Cloud to include pull requests and remote checks.
 
-[Read the dashboard](docs/dashboard.md) · [Connect a provider](docs/providers.md)
+## Pull everything and see what failed
+
+Press `P` in the dashboard to pull every checkout that can safely be updated. Phrourion only fast-forwards, and names the checkouts it skips. Press `e` on a repository with a failed check to read the error and the end of the log.
+
+The same works from the command line:
+
+```sh
+phro pull --all --dry-run
+phro pull --all
+phro problems
+```
+
+Errors come from GitHub and Forgejo. Failed GitLab and Bitbucket pipelines are not recognised yet.
+
+[Pull and run other actions](docs/actions.md) · [Read the dashboard](docs/dashboard.md) · [Connect a provider](docs/providers.md)
 
 <!-- aranea-end:start -->
 

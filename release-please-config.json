@@ -4,6 +4,7 @@
   "changelog-path": "CHANGELOG.md",
   "include-component-in-tag": false,
   "release-label": "release",
+  "extra-files": ["README.md", "docs/install.md"],
   "changelog-sections": [
     { "type": "feat", "section": "Features" },
     { "type": "fix", "section": "Bug Fixes" },
