@@ -2,20 +2,11 @@ use super::cache::cached;
 use crate::{
     auth::AuthAccount,
     git::{CheckoutPreview, LocalState, PullPreview},
-    model::{Observation, ProviderKind, RemoteState, Repo, clean},
+    model::{Item, Observation, ProviderKind, RemoteState, Repo, clean},
     pull::PullResult,
     registry::{self, Registry},
 };
 use std::time::Instant;
-
-pub(super) const CI_FAIL_MARKERS: &[&str] = &[
-    "failure",
-    "timed_out",
-    "cancelled",
-    "action_required",
-    "error",
-    "warning",
-];
 
 // A confirmed-fresh CI failure, for attention ranking only. Deliberately
 // stricter than ci_label(): a stale or currently-errored check is not a
@@ -25,10 +16,10 @@ pub(super) fn ci_failed_confirmed(state: &RemoteState) -> bool {
     let observation = &state.ci;
     observation.supported
         && observation.error.is_none()
-        && observation.data.as_ref().is_some_and(|v| {
-            v.iter()
-                .any(|i| CI_FAIL_MARKERS.iter().any(|s| i.detail.contains(s)))
-        })
+        && observation
+            .data
+            .as_ref()
+            .is_some_and(|checks| checks.iter().any(Item::failed))
 }
 
 pub(super) fn known_count<T>(value: &Observation<Vec<T>>) -> usize {

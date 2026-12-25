@@ -198,6 +198,7 @@ pub(crate) fn pr_item(v: &Value) -> Item {
             v["head"]["sha"].as_str().unwrap_or("?"),
             if v["draft"] == true { "draft" } else { "open" }
         ),
+        ..Default::default()
     }
 }
 
@@ -230,6 +231,7 @@ pub(crate) fn issue_item(v: &Value) -> Item {
             .filter_map(|l| l["name"].as_str())
             .collect::<Vec<_>>()
             .join(", "),
+        ..Default::default()
     }
 }
 
@@ -238,6 +240,7 @@ pub(crate) fn release_item(v: &Value) -> Item {
         title: text(v, "tag_name"),
         url: text(v, "html_url"),
         detail: format!("published {}", text(v, "published_at")),
+        ..Default::default()
     }
 }
 
@@ -260,6 +263,7 @@ fn run_item(v: &Value) -> Item {
             text(v, "conclusion"),
             text(v, "head_sha")
         ),
+        ..Default::default()
     }
 }
 
@@ -294,6 +298,7 @@ impl RemoteProvider for Github {
                             title: text(v, "name"),
                             detail: v["commit"]["sha"].as_str().unwrap_or("?").into(),
                             url: String::new(),
+                            ..Default::default()
                         })
                         .collect(),
                 ),
@@ -416,12 +421,14 @@ impl RemoteProvider for Github {
                                             text(v, "status"),
                                             text(v, "conclusion")
                                         ),
+                                        ..Default::default()
                                     })
                                     .collect();
                                 items.extend(statuses.iter().map(|v| Item {
                                     title: text(v, "context"),
                                     url: text(v, "target_url"),
                                     detail: format!("{} | {sha}", text(v, "state")),
+                                    ..Default::default()
                                 }));
                                 Observation::success(items)
                             }

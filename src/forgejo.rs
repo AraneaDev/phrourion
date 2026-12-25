@@ -148,6 +148,7 @@ impl RemoteProvider for Forgejo {
                             title: provider::text(v, "name"),
                             detail: v["commit"]["id"].as_str().unwrap_or("?").into(),
                             url: String::new(),
+                            ..Default::default()
                         })
                         .collect(),
                 ),
@@ -249,6 +250,7 @@ impl RemoteProvider for Forgejo {
                                 title: provider::text(s, "context"),
                                 url: provider::text(s, "target_url"),
                                 detail: format!("{} | {sha}", provider::text(s, "state")),
+                                ..Default::default()
                             })
                             .collect();
                         Observation::success(items)

@@ -3,6 +3,7 @@ pub mod auth;
 #[allow(dead_code)]
 pub mod bitbucket;
 pub mod command;
+pub mod failure;
 pub mod forgejo;
 pub mod git;
 #[allow(dead_code)]

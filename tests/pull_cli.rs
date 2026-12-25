@@ -54,9 +54,12 @@ fn dry_run_moves_no_branch() {
     let output = phro(&two.config, &["pull", "--all", "--dry-run", "--json"]);
     assert!(output.status.success(), "{output:?}");
     let results: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(results[0]["name"], "one");
-    assert_eq!(results[0]["status"], "ready");
-    assert_eq!(results[1]["commits"], 1);
+    for name in ["one", "two"] {
+        let rows = results.as_array().unwrap();
+        let result = rows.iter().find(|row| row["name"] == name).unwrap();
+        assert_eq!(result["status"], "ready");
+        assert_eq!(result["commits"], 1);
+    }
     assert_eq!(git_cmd(&two.first.b, &["rev-parse", "HEAD"]), before);
 }
 

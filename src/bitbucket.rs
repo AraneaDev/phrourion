@@ -228,6 +228,7 @@ pub(crate) fn map_branches(value: &Value) -> Result<Vec<Item>> {
             title: text(branch, "name"),
             url: link(branch),
             detail: nested_text(branch, &["target", "hash"]),
+            ..Default::default()
         })
         .map(|mut item| {
             if item.detail.is_empty() {
@@ -291,6 +292,7 @@ fn map_pull_requests(value: &Value) -> Result<PullRequestMappings> {
                     "open"
                 },
             ),
+            ..Default::default()
         };
         if request["draft"] == true {
             drafts.push(item.clone());
@@ -315,6 +317,7 @@ pub(crate) fn map_pipelines(value: &Value) -> Result<Vec<Item>> {
             )
             .trim()
             .to_string(),
+            ..Default::default()
         })
         .collect())
 }
@@ -338,6 +341,7 @@ fn matching_reviewer_requests(value: &Value, reviewers: &Value) -> Result<Vec<It
             title: format!("#{} {}", identifier(request, "id"), text(request, "title")),
             url: link(request),
             detail: nested_text(request, &["state"]),
+            ..Default::default()
         })
         .collect())
 }

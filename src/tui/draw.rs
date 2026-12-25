@@ -1,9 +1,6 @@
 use super::theme::THEME;
 use super::{
-    app::{
-        App, AttentionPriority, AuthField, CI_FAIL_MARKERS, Mode, RowState, ci_failed_confirmed,
-        known_count,
-    },
+    app::{App, AttentionPriority, AuthField, Mode, RowState, ci_failed_confirmed, known_count},
     cache::CACHE_PLACEHOLDER,
     keys,
     layout::{
@@ -269,9 +266,7 @@ pub(super) fn ci_label(state: &RemoteState) -> String {
     if v.is_empty() {
         return "absent".into();
     }
-    if v.iter()
-        .any(|i| CI_FAIL_MARKERS.iter().any(|s| i.detail.contains(s)))
-    {
+    if v.iter().any(|item| item.failed()) {
         return "fail".into();
     }
     if v.iter()
@@ -294,10 +289,10 @@ pub(super) fn ci_label(state: &RemoteState) -> String {
 
 /// The outcome of a check or workflow run, whose detail starts with "status conclusion".
 fn check_color(item: &crate::model::Item) -> Color {
-    let words = item.detail.split_whitespace().take(2).collect::<Vec<_>>();
-    if words.iter().any(|word| CI_FAIL_MARKERS.contains(word)) {
+    let mut words = item.detail.split_whitespace().take(2);
+    if item.failed() {
         THEME.error
-    } else if words.iter().any(|word| CI_RUNNING_MARKERS.contains(word)) {
+    } else if words.any(|word| CI_RUNNING_MARKERS.contains(&word)) {
         THEME.warning
     } else {
         THEME.accent

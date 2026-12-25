@@ -1006,6 +1006,7 @@ mod tests {
             title: "T1".into(),
             detail: "D1".into(),
             url: "U1".into(),
+            ..Default::default()
         }]);
         let rendered = text(items("Widgets", &with_item));
         assert!(rendered.contains("T1"));

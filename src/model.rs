@@ -47,6 +47,63 @@ pub struct Item {
     pub title: String,
     pub url: String,
     pub detail: String,
+    /// What the provider calls the check or run, to look up why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+    /// Why it failed, once that has been looked up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<Failure>,
+}
+
+impl Item {
+    /// Whether this check or run ended badly. Its detail starts with "status conclusion".
+    pub fn failed(&self) -> bool {
+        let words = self.detail.split_whitespace().take(2);
+        words.into_iter().any(|word| FAIL_MARKERS.contains(&word))
+    }
+}
+
+const FAIL_MARKERS: &[&str] = &[
+    "failure",
+    "timed_out",
+    "cancelled",
+    "action_required",
+    "error",
+    "warning",
+];
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Origin {
+    Job(u64),
+    Run(u64),
+    Status(u64),
+}
+
+/// Why a check failed, as far as its provider says.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Failure {
+    pub job: Option<String>,
+    pub step: Option<String>,
+    pub message: Option<String>,
+    /// The file and line the message is about.
+    pub location: Option<String>,
+    pub source: FailureSource,
+    /// The end of the log of the job.
+    pub log: Option<String>,
+    /// Why some of this is missing.
+    pub note: Option<String>,
+}
+
+/// Where the message comes from. One from the log is a guess.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum FailureSource {
+    Annotation,
+    Log,
+    #[default]
+    None,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

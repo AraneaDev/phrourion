@@ -184,6 +184,7 @@ impl ScreenshotRemoteState {
                         title: format!("{prefix} {index}"),
                         detail: "fixture".into(),
                         url: "https://example.invalid/fixture".into(),
+                        ..Default::default()
                     })
                     .collect(),
             )
@@ -195,6 +196,7 @@ impl ScreenshotRemoteState {
                     title: name.into(),
                     detail: format!("completed {conclusion}"),
                     url: "https://example.com/checks".into(),
+                    ..Default::default()
                 };
                 let tests = if state == "fail" {
                     "failure"
