@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/AraneaDev/phrourion/compare/v1.2.0...v1.2.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* keep every ground grey in 256 colors ([#71](https://github.com/AraneaDev/phrourion/issues/71)) ([345efe9](https://github.com/AraneaDev/phrourion/commit/345efe9cc50e1ee996cb63ff88fbdc6a7c53f954))
+
 ## [1.2.0](https://github.com/AraneaDev/phrourion/compare/v1.1.2...v1.2.0) (2026-12-25)
 
 

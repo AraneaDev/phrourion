@@ -30,7 +30,7 @@ To build from source with Rust 1.88 or newer, run
 
 <!-- x-release-please-start-version -->
 ```sh
-cargo install --git https://github.com/AraneaDev/phrourion --tag v1.2.0 --locked --bin phro --bin phrourion
+cargo install --git https://github.com/AraneaDev/phrourion --tag v1.2.1 --locked --bin phro --bin phrourion
 ```
 <!-- x-release-please-end -->
 
