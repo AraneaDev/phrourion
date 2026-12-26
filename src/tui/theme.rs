@@ -100,6 +100,11 @@ mod tests {
     fn only_rich_palettes_color_backgrounds() {
         assert_eq!(palette(ColorDepth::Full).accent, Color::Rgb(59, 255, 158));
         assert!(palette(ColorDepth::Indexed).panel.is_some());
+        // A grey: the palette has no dark green, and the nearest match is a bright teal.
+        assert_eq!(
+            palette(ColorDepth::Indexed).selection.bg,
+            Some(Color::Indexed(237))
+        );
         let basic = palette(ColorDepth::Basic);
         assert_eq!(basic.accent, Color::LightGreen);
         assert_eq!(

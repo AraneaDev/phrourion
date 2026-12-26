@@ -1,4 +1,4 @@
-// AraneaDev UI kit 0.3.0, a copy from aranea-marketplace/ui-kit. Do not edit it here.
+// AraneaDev UI kit 0.5.0, a copy from aranea-marketplace/ui-kit. Do not edit it here.
 // Made from tokens.json by `npm run generate:ui-kit`. Change that file instead.
 #![allow(dead_code)]
 
@@ -23,6 +23,8 @@ pub struct Colours {
     pub line: Color,
     pub added: Color,
     pub removed: Color,
+    pub added_text: Color,
+    pub removed_text: Color,
 }
 
 pub const DARK: Colours = Colours {
@@ -42,6 +44,8 @@ pub const DARK: Colours = Colours {
     line: Color::Rgb(51, 59, 67),
     added: Color::Rgb(18, 48, 31),
     removed: Color::Rgb(58, 26, 32),
+    added_text: Color::Rgb(237, 243, 246),
+    removed_text: Color::Rgb(237, 243, 246),
 };
 
 pub const LIGHT: Colours = Colours {
@@ -61,6 +65,8 @@ pub const LIGHT: Colours = Colours {
     line: Color::Rgb(197, 207, 213),
     added: Color::Rgb(223, 245, 232),
     removed: Color::Rgb(251, 227, 230),
+    added_text: Color::Rgb(8, 9, 11),
+    removed_text: Color::Rgb(8, 9, 11),
 };
 
 pub const DARK256: Colours = Colours {
@@ -73,13 +79,15 @@ pub const DARK256: Colours = Colours {
     look: Color::Indexed(180),
     wrong: Color::Indexed(204),
     panel: Color::Indexed(235),
-    selected: Color::Indexed(23),
+    selected: Color::Indexed(237),
     raised: Color::Indexed(236),
     sunken: Color::Indexed(233),
     stripe: Color::Indexed(234),
     line: Color::Indexed(238),
-    added: Color::Indexed(22),
-    removed: Color::Indexed(52),
+    added: Color::Indexed(236),
+    removed: Color::Indexed(236),
+    added_text: Color::Indexed(85),
+    removed_text: Color::Indexed(204),
 };
 
 pub const BASIC: Colours = Colours {
@@ -99,6 +107,8 @@ pub const BASIC: Colours = Colours {
     line: Color::DarkGray,
     added: Color::Reset,
     removed: Color::Reset,
+    added_text: Color::Reset,
+    removed_text: Color::Reset,
 };
 
 /// The mark of each tool, two cells wide.
